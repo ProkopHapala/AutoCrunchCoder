@@ -12,6 +12,7 @@ AutoCrunchCoder/
 ├── cpp/                 # Header-only C++ kernels (Vec3, Vec4, ForceFields)
 ├── molecule_renderer/   # Web-based 3D molecule viewer (Three.js)
 ├── prokop-bot/          # VS Code extension for IDE integration
+├── agentterm/           # Small GTK terminal for coding agents — clickable files, previews, multi-line input box
 ├── tests/               # Experimental test drivers and examples
 ├── examples/            # Curated topic-specific examples
 ├── prompts/             # LLM prompt templates
@@ -198,6 +199,17 @@ Standalone Three.js viewer — no Python dependency for rendering. `server.py` i
 | `src/webview.ts` | Webview panel: chat UI, model selection, response display |
 | `src/treeDataProvider.ts` | Tree view of agent sessions / conversation history |
 | `src/script.py` / `script_agent.py` | Python helpers called by the extension to run agents locally |
+
+## agentterm/ — Terminal for Coding Agents
+
+See **[README.md](agentterm/README.md)** for usage. Standalone, uses only system GTK3 + VTE packages.
+
+| File | Role |
+|---|---|
+| `agentterm.py` | The whole program: terminal, opening and preview of files, input box, list of recent files |
+| `test/run.sh` | Runs all tests on invisible screens |
+| `test/check.py`, `test/*.raw` | Replays recorded output of claude, codex, agy and clicks in it |
+| `test/keys.py` | Keys, clipboard, input box, file list |
 
 ## examples/ — Curated Examples
 
