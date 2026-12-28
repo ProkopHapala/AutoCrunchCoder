@@ -54,7 +54,7 @@ The project aims to streamline the development of number-crunching scientific co
 *   **`doc/` & `docs/`**: Extensive documentation covering project goals, architecture, tool integrations, and tutorials.
 *   **`molecule_renderer/`**: A web-based 3D molecule viewer.
 *   **`prokop-bot/`**: A VS Code extension for IDE integration.
-*   **`agentterm/`**: A small terminal for coding agents (`claude`, `codex`, `agy`) with clickable files, previews and a multi-line input box. See [agentterm/README.md](agentterm/README.md).
+*   **`agentterm/`**: A small terminal for coding agents (`claude`, `codex`, `agy`) with tabs, clickable files, previews, a multi-line input box and handing answers over between agents. See [agentterm/README.md](agentterm/README.md).
 *   **`Maxima/`**: Scripts and functions for the Maxima Computer Algebra System.
 
 ## Installation & Usage

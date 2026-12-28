@@ -15,7 +15,7 @@ def key(w, name, mods=0):
     e = Gdk.Event.new(Gdk.EventType.KEY_PRESS); e.window = Gtk.Widget.get_window(w); e.keyval = Gdk.keyval_from_name(name); e.state = Gdk.ModifierType(mods); e.send_event = True
     ok, ks = Gdk.Keymap.get_default().get_entries_for_keyval(e.keyval); e.hardware_keycode = ks[0].keycode; e.set_device(Gdk.Display.get_default().get_default_seat().get_keyboard()); Gtk.main_do_event(e); spin(.3)
 def check(what, ok, info=''): print('ok  ' if ok else 'BAD ', what, info); fails.append(what) if not ok else None
-fails = []; C = Gdk.ModifierType.CONTROL_MASK; app = A.App(tmp + '/p', ['sh', '-c', 'trap "echo INTERRUPTED" INT; echo hello world; while :; do cat; done']); spin(.8); t = app.term; text = lambda: t.get_text(None, None)[0]
+fails = []; C = Gdk.ModifierType.CONTROL_MASK; app = A.App(tmp + '/p', ['sh', '-c', 'trap "echo INTERRUPTED" INT; echo hello world; while :; do cat; done']).tab; spin(.8); t = app.term; text = app.seen
 key(t, 'F2'); r = app.recent; check('F2: newest first', [x[1] for x in r.store] == ['sub/new.png', 'old.txt'], [list(x)[:2] for x in r.store]); r.find.set_text('old'); spin(.3); check('typing filters', [x[1] for x in r.flt] == ['old.txt'])
 key(r, 'Return'); check('Enter runs xdg-open', open(tmp + '/opened').read() == tmp + '/p/old.txt\n')
 cb = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD); t.select_all(); key(t, 'c', C); check('Ctrl+C with selection copies', 'hello world' in (cb.wait_for_text() or '')); check('... and does not interrupt', 'INTERRUPTED' not in text())

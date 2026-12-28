@@ -206,7 +206,8 @@ See **[README.md](agentterm/README.md)** for usage. Standalone, uses only system
 
 | File | Role |
 |---|---|
-| `agentterm.py` | The whole program: terminal, opening and preview of files, input box, list of recent files |
+| `agentterm.py` | The window: tabs, terminal, opening and preview of files, input box, list of recent files, handing answers over between agents (F5) |
+| `sessions.py` | Reads saved sessions of claude, codex and agy: turns, last answer, whether the agent is working |
 | `test/run.sh` | Runs all tests on invisible screens |
 | `test/check.py`, `test/*.raw` | Replays recorded output of claude, codex, agy and clicks in it |
 | `test/keys.py` | Keys, clipboard, input box, file list |
