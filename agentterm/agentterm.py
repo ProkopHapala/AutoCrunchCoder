@@ -76,32 +76,46 @@ def session_files(cwd):
             if os.path.isfile(p): out[p] = os.path.getmtime(p)
     return out
 
-DEFAULT_PROMPTS = """Prompts for F5 in agentterm. Each starts with a line '## name'; '(back)' in the name marks the one offered first when an answer returns to the agent whose work was reviewed.
-{from} is the name of the agent, {task} what you asked it, {answer} its last full answer. Text above the first '##' is ignored.
+DEFAULT_PROMPTS = """Quick prompts of agentterm: each is a button, in this order. It starts with a line '## name'. Text above the first '##' is ignored.
+No mark: a button in the window for handing over (F5); the selected messages are added below the text. They can also be placed elsewhere with {conversation}, or without marks of the speakers with {answer} (only the agent) and {task} (only you). {from} is the name of the agent.
+(back) in the name: the first of these is chosen when an answer returns to the agent whose work was reviewed.
+(box) in the name: a button above the box for messages, which writes the text into the box.
 
 ## review
 Please review this work from another agent ({from}). Brainstorm, check the scientific rigor and correctness, and suggest optimization opportunities. Do not change any files yet.
 
---- the task given to {from} ---
-{task}
+## check rigor
+Check the scientific rigor of this work from another agent ({from}): assumptions, derivations, units, limits, numerical accuracy, and whether the tests really prove what is claimed. Do not change any files yet.
 
---- answer of {from} ---
-{answer}
+## optimize
+Look for optimization opportunities in this work from another agent ({from}): algorithm, memory access, parallelization. Order them by expected gain. Do not change any files yet.
+
+## second opinion
+Read this conversation with another agent ({from}). How would you solve it yourself? Say what you would do differently and why. Do not change any files yet.
 
 ## implement (back)
 Read this analysis of your work from another agent ({from}). Reflect on it critically, say where you disagree, and implement what you agree with.
 
---- analysis from {from} ---
-{answer}
-
 ## discuss (back)
 Read this analysis of your work from another agent ({from}). Reflect on it critically and tell me what you agree and disagree with. Do not change any files yet.
 
---- analysis from {from} ---
+## no prompt
+{conversation}
+
+## only the answer
 {answer}
 
-## answer only
-{answer}
+## go on (box)
+Go on.
+
+## plan first (box)
+Do not change anything yet. First tell me your plan.
+
+## explain simply (box)
+Explain it to me briefly and in simple words.
+
+## check yourself (box)
+Check your last work critically: what is proven by tests, what is only assumed, what can be wrong?
 """
 def prompts():
     "{name: text} from the file of the user, which is created on first use"
@@ -111,7 +125,7 @@ def prompts():
     p = re.split(r'^## +(.+?) *$', open(PROMPTS).read(), flags=re.M)[1:]
     if not p: raise sessions.SessionError(f"no prompt ('## name') in {PROMPTS}")
     return {k: v.strip() for k, v in zip(p[::2], p[1::2])}
-def fill(template, **values): return re.sub(r'\{(from|task|answer)\}', lambda m: values[m[1]], template)   # in one pass: an answer may contain '{task}' itself
+def fill(template, **values): return re.sub(r'\{(from|task|answer|conversation)\}', lambda m: values[m[1]], template)   # in one pass: an answer may contain '{task}' itself
 
 class App(Gtk.Window):
     "the window with tabs"
@@ -143,7 +157,7 @@ class App(Gtk.Window):
         m.show_all(); return m
     def popup(self, items, e=None): self.pop = self.menu(items); self.pop.attach_to_widget(self); self.pop.popup_at_pointer(e)
     def new_items(self, t=None): return [('Terminal here', lambda: self.new_tab((t or self.tab).cwd))] + [(f'{a} here', lambda a=a: self.new_agent(a, (t or self.tab).cwd)) for a in ('claude', 'codex', 'agy')]
-    def agent_items(self, t=None): return [('Hand over the last answer…    (F5)', lambda: self.hand_over(t))]
+    def agent_items(self, t=None): return [('Hand over to another agent…    (F5)', lambda: self.hand_over(t))]
     def dir_items(self, t=None): return [('Copy workdir', lambda: (t or self.tab).copy_dir()), ('Open in file manager', lambda: (t or self.tab).launch((t or self.tab).cwd))]
     def new_agent(self, a, cwd): t = self.new_tab(cwd); t.first = a; return t      # in a shell, which stays when the agent ends
     def on_label(self, w, e, t):
@@ -220,7 +234,7 @@ class Tab(Gtk.Box):
         for sig in ('leave-notify-event', 'scroll-event', 'focus-out-event'): t.connect(sig, lambda *_: self.unhover())
         self.link = None; self.press = None; self.timer = 0; self.mouse = (0, 0); self.shown = None; self.cache = (0, {})
         self.tip = Gtk.Window(type=Gtk.WindowType.POPUP); self.tip.set_type_hint(Gdk.WindowTypeHint.TOOLTIP)
-        self.info = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.START, label='F2: recent files    F4: input box    F5: hand over the answer    Shift+Enter: new line    Shift+drag: select')
+        self.info = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.START, label='F2: recent files    F4: input box    F5: hand over    Shift+Enter: new line    Shift+drag: select')
         self.conf = win.conf; self.checks = {}
         low = Gtk.Box(); low.pack_start(self.info, True, True, 0)
         for k, l in (('click', 'open by click'), ('preview', 'preview')):
@@ -228,13 +242,25 @@ class Tab(Gtk.Box):
         bar = Gtk.Scrollbar(orientation=Gtk.Orientation.VERTICAL, adjustment=t.get_vadjustment())
         h = Gtk.Box(); h.pack_start(t, True, True, 0); h.pack_start(bar, False, False, 0)
         self.edit = GtkSource.View(wrap_mode=Gtk.WrapMode.WORD_CHAR, left_margin=4, monospace=True); self.edit.connect('key-press-event', self.on_edit_key)   # GtkSource and not Gtk.TextView because it has undo
-        self.box = Gtk.ScrolledWindow(min_content_height=90, shadow_type=Gtk.ShadowType.IN); self.box.add(self.edit)
+        s = Gtk.ScrolledWindow(min_content_height=90, shadow_type=Gtk.ShadowType.IN); s.add(self.edit); self.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); self.box.pack_end(s, True, True, 0); self.quick = None; self.quick_time = 0; self.load_quick()
         v = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL); v.pack1(h, True, False); v.pack2(self.box, False, False)
         self.pack_start(v, True, True, 0); self.pack_start(low, False, False, 0)
         t.spawn_async(Vte.PtyFlags.DEFAULT, cwd, cmd, None, GLib.SpawnFlags.SEARCH_PATH, None, None, -1, None, self.on_spawn)
         self.show_all(); self.box.set_visible(not self.shell)
     def name(self): return f'{self.agent or self.prog}·{os.path.basename(self.cwd) or "/"}'
+    def load_quick(self):
+        "buttons with the prompts marked (box); again when the file has changed"
+        try:
+            p = {k.replace('(box)', '').strip(): v for k, v in prompts().items() if '(box)' in k}; t = os.path.getmtime(PROMPTS)
+            if t == self.quick_time: return
+        except sessions.SessionError as e: return self.say(str(e))
+        if self.quick: self.quick.destroy()
+        self.quick_time = t; self.quick = buttons(p, lambda i: self.insert(list(p.values())[i])); self.quick.show_all(); self.box.pack_start(self.quick, False, False, 0)
+    def insert(self, s):
+        "writes a quick prompt into the box, on its own line"
+        b = self.edit.get_buffer(); i = b.get_iter_at_mark(b.get_insert()); b.insert_at_cursor(('' if i.starts_line() else '\n') + s); self.edit.grab_focus()
     def take_focus(self):
+        self.load_quick()
         for k, c in self.checks.items(): c.set_active(self.conf[k])      # may have been changed in another tab
         (self.edit if self.box.get_visible() else self.term).grab_focus()
     def foreground(self):
@@ -444,49 +470,74 @@ class Recent(Gtk.Window):
         if k in ('Up', 'Down') and cur: i = cur[0] + (1 if k == 'Down' else -1); self.view.set_cursor(min(max(i, 0), len(self.flt) - 1)); return True
         return False
 
+def buttons(names, clicked, group=None):
+    "row of buttons which wraps when there is no place; with group=True one of them stays pressed"
+    box = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=50, column_spacing=2, row_spacing=2, homogeneous=False); first = None; box.items = []
+    for i, n in enumerate(names):
+        if group: b = Gtk.RadioButton.new_with_label_from_widget(first, n); b.set_mode(False); first = first or b
+        else: b = Gtk.Button(label=n)
+        b.set_can_focus(False); b.connect('clicked', lambda w, i: clicked(i), i); c = Gtk.FlowBoxChild(can_focus=False); c.add(b); box.add(c); box.items.append(b)
+    return box
+
 class Handoff(Gtk.Window):
-    "gives the last answer of an agent to another one, wrapped in a prompt. The text goes to the box of the other tab, the user sends it. Up/Down: prompt, Left/Right: to whom, Enter: go"
+    "gives selected messages of a session to another agent, below a prompt. The text goes to the box of the other tab, the user sends it. A click on the target hands over; keys: Up/Down message, with Shift a range, Left/Right target, 1-9 prompt, Enter go"
     def __init__(self, win, src):
-        super().__init__(title='Hand over the last answer', transient_for=win, modal=True); self.win = win; self.src = src; self.set_default_size(900, 600); src.handoff = self
+        super().__init__(title='Hand over', transient_for=win, modal=True); self.win = win; self.src = src; self.set_default_size(1000, 750); src.handoff = self
         if not src.agent: raise sessions.SessionError('no agent is running in this tab')
         self.logs = sessions.logs(src.agent, src.foreground(), src.cwd, src.since, src.sent)[:8]
         if not self.logs: raise sessions.SessionError(f'no saved session of {src.agent} found for {src.cwd}')
-        self.prompts = prompts(); self.turn = None
+        self.prompts = {k: v for k, v in prompts().items() if '(box)' not in k}; self.msgs = []
+        if not self.prompts: raise sessions.SessionError(f'all prompts in {PROMPTS} are for the box')
         self.to = [t for t in win.tabs() if t.agent and t is not src] + sorted(AGENTS) + ['clipboard']
+        self.back = src.origin in self.to; self.target = self.to.index(src.origin if self.back else src.partner if src.partner in self.to else self.to[0]); names = list(self.prompts); self.prompt = next((n for n in names if ('(back)' in n) == self.back), names[0])
         self.which = Gtk.ComboBoxText(can_focus=False, no_show_all=True); self.head = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END)
-        self.lp = self.listbox(self.prompts); self.lt = self.listbox([t.name() + f'   (tab {win.book.page_num(t) + 1})' if isinstance(t, Tab) else t if t == 'clipboard' else f'new tab: {t}' for t in self.to])
-        self.view = Gtk.TextView(editable=False, cursor_visible=False, can_focus=False, wrap_mode=Gtk.WrapMode.WORD_CHAR, left_margin=4, monospace=True); s = Gtk.ScrolledWindow(shadow_type=Gtk.ShadowType.IN); s.add(self.view)
-        h = Gtk.Box(spacing=6, homogeneous=True)
-        for title, w in (('Prompt   (Up, Down)', self.lp), ('To   (Left, Right)', self.lt)): f = Gtk.Frame(label=title); f.add(w); h.pack_start(f, True, True, 0)
-        low = Gtk.Box(spacing=6); b = Gtk.Button(label='Edit prompts', can_focus=False); b.connect('clicked', lambda *_: (src.launch(PROMPTS), self.destroy())); low.pack_start(b, False, False, 0)
-        low.pack_start(Gtk.Label(label='Enter: put into the box, nothing is sent yet    Esc: cancel'), False, False, 0); b = Gtk.Button(label='Hand over', can_focus=False); b.connect('clicked', lambda *_: self.go()); low.pack_end(b, False, False, 0)
+        self.store = Gtk.ListStore(int, str, str, str, int); self.list = Gtk.TreeView(model=self.store, headers_visible=False, enable_search=False, rubber_banding=True)
+        for i in (1, 2, 3):
+            r = Gtk.CellRendererText(ellipsize=Pango.EllipsizeMode.END if i == 2 else Pango.EllipsizeMode.NONE); c = Gtk.TreeViewColumn('', r, text=i, weight=4); c.set_expand(i == 2); self.list.append_column(c)
+        self.sel = self.list.get_selection(); self.sel.set_mode(Gtk.SelectionMode.MULTIPLE); self.sel.connect('changed', lambda *_: self.show_text())
+        pick = Gtk.Box(spacing=2); pick.pack_start(Gtk.Label(label='Messages: drag or Shift+click for a range, Ctrl+click for single ones', xalign=0), True, True, 0)
+        for n, f in (('last answer', lambda: self.pick(1)), ('last exchange', lambda: self.pick(2)), ('all', self.sel.select_all)): b = Gtk.Button(label=n, can_focus=False); b.connect('clicked', lambda _, f: f(), f); pick.pack_start(b, False, False, 0)
+        self.bp = buttons(names, self.choose, group=True); self.bt = buttons([f'{t.name()} (tab {win.book.page_num(t) + 1})' if isinstance(t, Tab) else t if t == 'clipboard' else f'new {t}' for t in self.to], self.go)
+        self.view = Gtk.TextView(editable=False, cursor_visible=False, can_focus=False, wrap_mode=Gtk.WrapMode.WORD_CHAR, left_margin=4, monospace=True)
+        p = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL, position=250)
+        for w, add in ((self.list, p.pack1), (self.view, p.pack2)): s = Gtk.ScrolledWindow(shadow_type=Gtk.ShadowType.IN); s.add(w); add(s, True, False)
+        e = Gtk.Button(label='Edit prompts…', can_focus=False); e.connect('clicked', lambda *_: (win.edit_prompts(), self.destroy())); a = Gtk.Box(spacing=6); a.pack_start(Gtk.Label(label='Prompt:', valign=Gtk.Align.START, margin_top=6), False, False, 0); a.pack_start(self.bp, True, True, 0); a.pack_start(e, False, False, 0); e.set_valign(Gtk.Align.START)
+        b = Gtk.Box(spacing=6); b.pack_start(Gtk.Label(label='Hand over to:', valign=Gtk.Align.START, margin_top=6), False, False, 0); b.pack_start(self.bt, True, True, 0)
         v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, border_width=6); self.add(v)
-        for w, grow in ((self.which, False), (self.head, False), (h, False), (s, True), (low, False)): v.pack_start(w, grow, grow, 0)
+        for w, grow in ((self.which, False), (pick, False), (p, True), (a, False), (self.head, False), (b, False)): v.pack_start(w, grow, grow, 0)
         for l in self.logs: self.which.append_text(self.describe(l))
         self.which.set_active(0); self.which.set_visible(len(self.logs) > 1); self.load(); self.which.connect('changed', lambda *_: self.load())
-        names = list(self.prompts); back = src.origin in self.to; want = [i for i, n in enumerate(names) if ('(back)' in n) == back] or [0]
-        to = src.origin if back else src.partner if src.partner in self.to else self.to[0]
-        self.lp.select_row(self.lp.get_row_at_index(want[0])); self.lt.select_row(self.lt.get_row_at_index(self.to.index(to))); self.show_text()
-        for l in (self.lp, self.lt): l.connect('row-selected', lambda *_: self.show_text())
-        self.connect('key-press-event', self.on_key); self.show_all()
-    def listbox(self, names):
-        l = Gtk.ListBox(selection_mode=Gtk.SelectionMode.BROWSE)
-        for n in names: l.add(Gtk.ListBoxRow(child=Gtk.Label(label=n, xalign=0, margin=3), can_focus=False))
-        return l
+        self.bp.items[names.index(self.prompt)].set_active(True); self.aim(0); self.connect('key-press-event', self.on_key); self.show_all(); self.list.grab_focus(); self.scroll()
     def describe(self, log): t = sessions.turns(self.src.agent, log); return time.strftime('%d.%m. %H:%M', time.localtime(os.path.getmtime(log))) + '   ' + (' '.join(t[-1].user.split())[:90] if t else 'empty')
     def load(self):
         "reads the chosen session"
-        log = self.logs[self.which.get_active()]
-        try: self.turn = sessions.last_answer(self.src.agent, log); state = '' if self.turn.final else '   NOT FINISHED, this is only its last message'
+        self.msgs = []; self.store.clear()
+        try: self.msgs = sessions.messages(self.src.agent, self.logs[self.which.get_active()])
         except sessions.SessionError as e:
             if len(self.logs) == 1: raise
-            self.turn = None; state = str(e)
-        n = len(self.logs); self.head.set_text((f'{n} sessions are possible, check that this is the right one.   ' if n > 1 else '') + (f'{self.src.name()}: answer of {len(self.turn.answer)} characters to "{" ".join(self.turn.user.split())[:80]}"' if self.turn else '') + state); self.show_text()
-    def text(self): return fill(self.prompts[list(self.prompts)[self.lp.get_selected_row().get_index()]], **{'from': self.src.agent, 'task': self.turn.user, 'answer': self.turn.answer})
-    def show_text(self): self.view.get_buffer().set_text(self.text() if self.turn and self.lp.get_selected_row() else '')
-    def go(self):
-        if not self.turn: return
-        s = self.text(); to = self.to[self.lt.get_selected_row().get_index()]; back = '(back)' in list(self.prompts)[self.lp.get_selected_row().get_index()]; src = self.src; self.destroy()
+            return self.head.set_text(str(e))
+        for i, m in enumerate(self.msgs): self.store.append([i, m.who + ('' if m.done else ' …'), ' '.join(m.text[:300].split()), f'{len(m.text) / 1000:.1f} k', 700 if m.who == 'USER' else 400])
+        self.pick(1 if self.back else 2)                                 # on the way back the question would be the author's own work again
+    def pick(self, n):
+        "selects the last answer and, for n=2, the message before it"
+        i = max(i for i, m in enumerate(self.msgs) if m.who != 'USER'); a = max(0, i - n + 1); self.sel.unselect_all(); self.list.set_cursor(i); self.sel.select_range(Gtk.TreePath(a), Gtk.TreePath(i)); self.scroll()
+    def scroll(self):
+        if len(self.store): GLib.idle_add(lambda: self.list.get_realized() and self.list.scroll_to_cell(len(self.store) - 1) and False)
+    def picked(self): return sorted(p[0] for p in self.sel.get_selected_rows()[1])
+    def choose(self, i): self.prompt = list(self.prompts)[i]; self.show_text()
+    def aim(self, d):
+        "marks the target of Enter"
+        self.bt.items[self.target].get_style_context().remove_class('suggested-action'); self.target = (self.target + d) % len(self.to); self.bt.items[self.target].get_style_context().add_class('suggested-action')
+    def text(self):
+        ns = self.picked(); s = self.prompts[self.prompt]; said = lambda user: '\n\n'.join(self.msgs[i].text for i in ns if (self.msgs[i].who == 'USER') == user)
+        if not re.search(r'\{(conversation|answer)\}', s): s += '\n\n{conversation}'
+        return fill(s, **{'from': self.src.agent, 'task': said(True), 'answer': said(False), 'conversation': sessions.script(self.msgs, ns)})
+    def show_text(self):
+        ns = self.picked() if self.msgs else []; s = self.text() if ns else ''; self.view.get_buffer().set_text(s); n = len(self.logs)
+        self.head.set_text((f'{n} sessions are possible, check that the right one is chosen on top.   ' if n > 1 else '') + (f'{len(ns)} messages, {len(s) / 1000:.1f} thousand characters. Nothing is sent before you press Enter in the box.' if ns else 'Select some messages.') + ('   THE LAST ANSWER IS NOT FINISHED' if any(not self.msgs[i].done for i in ns) else ''))
+    def go(self, i=None):
+        if not self.msgs or not self.picked(): return
+        s = self.text(); to = self.to[self.target if i is None else i]; back = '(back)' in self.prompt; src = self.src; self.destroy()
         if to == 'clipboard': Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(s, -1); return src.say(f'copied {len(s)} characters')
         if to in AGENTS: a = to; to = self.win.new_agent(a, src.cwd); to.say(f'the text waits in the box; send it with Enter when {a} is ready')
         src.partner = to; to.partner = src
@@ -497,10 +548,11 @@ class Handoff(Gtk.Window):
         if to.agent: to.box.set_visible(True)
         self.win.book.set_current_page(self.win.book.page_num(to)); GLib.idle_add(self.win.on_switch)
     def on_key(self, w, e):
-        k = Gdk.keyval_name(e.keyval); step = {'Up': (self.lp, -1), 'Down': (self.lp, 1), 'Left': (self.lt, -1), 'Right': (self.lt, 1)}.get(k)
+        k = Gdk.keyval_name(e.keyval)
         if k == 'Escape': self.destroy()
         elif k in ('Return', 'KP_Enter'): self.go()
-        elif step: l, d = step; l.select_row(l.get_row_at_index((l.get_selected_row().get_index() + d) % len(l.get_children())))
+        elif k in ('Left', 'Right'): self.aim(1 if k == 'Right' else -1)
+        elif k in list('123456789') and int(k) <= len(self.bp.items): self.bp.items[int(k) - 1].set_active(True)
         else: return False
         return True
 

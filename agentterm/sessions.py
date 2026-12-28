@@ -91,11 +91,25 @@ def turns(agent, log):
             getattr(out[-1], kind).append(s.strip()); out[-1].time = when
     return out
 
-def last_answer(agent, log):
-    "newest turn in which the agent said something; its .final is empty when the agent has not finished"
-    for t in reversed(turns(agent, log)):
-        if t.answer: return t
-    raise SessionError(f'{agent} has not answered anything yet')
+@dataclass
+class Message: who: str; text: str; time: str; done: bool = True         # who: 'USER' or 'AGENT claude'; done: False when the agent has not finished
+
+def messages(agent, log):
+    "the session as a list of messages; of the agent only answers, not its progress reports"
+    out = []
+    for t in turns(agent, log):
+        if t.user: out.append(Message('USER', t.user, t.time))
+        if t.answer: out.append(Message(f'AGENT {agent}', t.answer, t.time, bool(t.final)))
+    if not any(m.who != 'USER' for m in out): raise SessionError(f'{agent} has not answered anything yet')
+    return out
+
+def script(msgs, picked):
+    "picked messages (increasing numbers) as one text in which it is clear who speaks. The same marks inside of a message, from an earlier handover, are quoted with '> '"
+    out = ["--- conversation; '# USER' and '# AGENT name' mark who speaks ---"]; last = None
+    for i in picked:
+        if last is not None and i > last + 1: out.append(f'[... {i - last - 1} messages left out ...]')
+        m = msgs[i]; out.append(f'# {m.who}' + ('' if m.done else ' (not finished)') + '\n\n' + re.sub(r'^(?=# (?:USER|AGENT)\b|--- (?:end of )?conversation)', '> ', m.text, flags=re.M)); last = i
+    return '\n\n'.join(out + ['--- end of conversation ---'])
 
 # --- is it working
 def busy(agent, pid, cwd, since=0):

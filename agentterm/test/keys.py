@@ -4,7 +4,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 tmp = os.path.realpath(tempfile.mkdtemp()); os.makedirs(tmp + '/p/sub'); os.makedirs(tmp + '/bin'); os.environ['PATH'] = tmp + '/bin:' + os.environ['PATH']
 open(tmp + '/bin/xdg-open', 'w').write(f'#!/bin/sh\necho "$1" >> {tmp}/opened\n'); os.chmod(tmp + '/bin/xdg-open', 0o755)
 for i, f in enumerate(['old.txt', 'sub/new.png']): open(f'{tmp}/p/{f}', 'w').write('x'); os.utime(f'{tmp}/p/{f}', (time.time() - 100 + 50 * i,) * 2)
-import agentterm as A; from agentterm import Gtk, Gdk; A.PASTED = tmp + '/pasted'; A.CONFIG = tmp + '/conf.json'
+import agentterm as A; from agentterm import Gtk, Gdk; A.PASTED = tmp + '/pasted'; A.CONFIG = tmp + '/conf.json'; A.PROMPTS = tmp + '/prompts.md'
 from gi.repository import GdkPixbuf
 def spin(s):
     t = time.time()

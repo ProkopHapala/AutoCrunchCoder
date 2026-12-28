@@ -4,7 +4,7 @@ A small terminal for working with AI agents (`claude`, `codex`, `agy`) and plain
 
 - **click a file, image or directory** the agent mentions, and it opens in your normal program
 - **rest the mouse on it** and see a small preview
-- **hand the last answer of one agent over to another** with F5, wrapped in a prepared prompt
+- **hand a part of the conversation with one agent over to another** (F5), below a prepared prompt
 - **write long messages in a real editor**, with new lines, mouse, selection and undo
 - **normal copy and paste**, also for images
 
@@ -64,15 +64,33 @@ An agent started from a menu runs in a shell, so the tab stays as a terminal whe
 
 ## Handing work over (F5)
 
-F5 takes the last full answer of the agent in this tab, puts it into a prompt, and places the result in the box of another tab. **Nothing is sent**: you can still edit it, then press Enter there.
+The window shows the whole session of the agent in this tab, one row per message, `USER` and `AGENT claude` in turns.
 
-A round of review: **F5, Enter, Enter** in the tab of the author; when the critic has finished, **F5, Enter, Enter** in its tab. The way back and its prompt are then preselected. In the window: Up/Down chooses the prompt, Left/Right the target (an open tab, a new tab, or the clipboard).
+1. **Select messages**: drag over them, or click the first and Shift+click the last; Ctrl+click adds single ones. Buttons: *last answer*, *last exchange* (chosen at the start), *all*.
+2. **Click a prompt**. The text below shows exactly what will be handed over.
+3. **Click a target**: an open tab, a new agent, or the clipboard.
 
-The text comes from the session which the agent saves, not from the screen, so it is complete and has its original Markdown. When the agent was woken up again by a background job, all final texts since your last message are taken. When it has not finished, the window says so.
+The text then waits in the box of the other tab. **Nothing is sent** until you press Enter there.
 
-**codex does not tell which session belongs to which window.** When several are possible, the window offers a list: check that the right one is chosen. `claude` and `agy` are always exact.
+When the critic has finished, F5 in its tab preselects its last answer, the prompt for the way back and the first tab, so that F5, Enter, Enter is enough. Keys: Shift+Up/Down selects a range, 1-9 the prompt, Left/Right the target of Enter.
 
-Prompts are in `~/.config/agentterm-prompts.md`, made on the first F5; the button "Edit prompts" opens it. Each starts with `## name`. `(back)` in the name marks prompts for an answer which returns to the author. `{from}`, `{task}` and `{answer}` are replaced by the name of the agent, your last message to it, and its answer.
+In the text each message starts with a line `# USER` or `# AGENT claude`. Such lines inside of a message, from an earlier handover, are quoted with `> `, and messages left out in the middle are mentioned.
+
+The text comes from the session which the agent saves, not from the screen, so it is complete and has its original Markdown. Of the agent only its answers are listed, not its progress reports. When it was woken up again by a background job, all its final texts since your last message make one answer. When it has not finished, the window says so.
+
+**codex does not tell which session belongs to which window.** When several are possible, the window offers a list on top: check that the right one is chosen. `claude` and `agy` are always exact.
+
+## Quick prompts
+
+All are in `~/.config/agentterm-prompts.md`; "Edit prompts…" opens it. Each starts with `## name` and is a button:
+
+| Name | Where |
+|---|---|
+| `## review` | in the window of F5; the selected messages are added below the text |
+| `## implement (back)` | the same; the first of these is chosen when an answer returns to the author |
+| `## go on (box)` | above the box for messages; a click writes the text into the box |
+
+`{from}` is the name of the agent. `{conversation}` places the messages elsewhere than at the end; `{answer}` and `{task}` insert only the words of the agent, or only yours, without marks. Changed `(box)` buttons appear when you switch tabs.
 
 ## Opening files
 

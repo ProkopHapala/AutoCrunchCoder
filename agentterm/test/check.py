@@ -1,7 +1,7 @@
 """Replays recorded output of one agent in the real window and clicks with the real event path. usage: check.py NAME PROJECT_DIR WORD=EXPECTED_PATH ..."""
 import os, sys, re, time, ctypes
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import tempfile, agentterm as A; A.CONFIG = tempfile.mktemp(); from agentterm import Gtk, Gdk, GLib
+import tempfile, agentterm as A; A.CONFIG = tempfile.mktemp(); A.PROMPTS = tempfile.mktemp(); from agentterm import Gtk, Gdk, GLib
 name, cwd = sys.argv[1:3]; want = [w.split('=', 1) for w in sys.argv[3:]]; here = os.path.dirname(os.path.abspath(__file__))
 def spin(s):
     t = time.time()

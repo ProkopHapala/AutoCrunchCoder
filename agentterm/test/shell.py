@@ -2,7 +2,7 @@
 import os, sys, tempfile, time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 tmp = os.path.realpath(tempfile.mkdtemp()); os.environ['PATH'] = tmp + '/bin:' + os.environ['PATH']; os.makedirs(tmp + '/bin'); os.makedirs(tmp + '/start')
-import agentterm as A; from agentterm import Gtk; A.CONFIG = tmp + '/conf.json'
+import agentterm as A; from agentterm import Gtk; A.CONFIG = tmp + '/conf.json'; A.PROMPTS = tmp + '/prompts.md'
 def spin(s):
     t = time.time()
     while time.time() - t < s:

@@ -10,7 +10,8 @@ f = write('.claude/projects/p/id1.jsonl', u('injected', isMeta=True), u('<comman
     u('<task-notification>\njob</task-notification>'), a('job is done too'), u('sub', isSidechain=True), u('This session is being continued', isCompactSummary=True), u([{'type': 'image'}, {'type': 'text', 'text': 'second'}]), a('begun', 'tool_use'),
     {'type': 'attachment', 'attachment': {'type': 'queued_command', 'commandMode': 'prompt', 'prompt': 'third'}})
 check('claude: turns', short(S.turns('claude', f)), [('/review a.py', ['looking'], ['result', 'job is done too']), ('second', ['begun'], []), ('third', [], [])])
-t = S.last_answer('claude', f); check('claude: unfinished answer is recognized', (t.answer, t.final), ('begun', []))
+ms = S.messages('claude', f); check('messages', [(m.who, m.text[:6], m.done) for m in ms], [('USER', '/revie', True), ('AGENT claude', 'result', True), ('USER', 'second', True), ('AGENT claude', 'begun', False), ('USER', 'third', True)])
+check('text with speakers', S.script([S.Message('USER', 'q\n# USER\n# Users', ''), S.Message('AGENT x', 'a', ''), S.Message('AGENT x', 'b', '', False)], [0, 2]).split('\n')[1:], ['', '# USER', '', 'q', '> # USER', '# Users', '', '[... 1 messages left out ...]', '', '# AGENT x (not finished)', '', 'b', '', '--- end of conversation ---'])
 open(f, 'a').write('{"type":"assis'); check('half written line is left out', len(S.turns('claude', f)), 3)
 write('.claude/sessions/77.json', {'sessionId': 'id1', 'status': 'busy'}); check('claude: log of a process', S.logs('claude', 77, '/x'), [f]); check('claude: working', S.busy('claude', 77, '/x'), True); check('claude: process without session', S.logs('claude', 78, '/x'), [])
 meta = lambda cwd, source='cli': {'type': 'session_meta', 'payload': {'cwd': cwd, 'source': source}}; ev = lambda t: {'type': 'event_msg', 'payload': {'type': t}}
@@ -27,6 +28,6 @@ i = '12345678-1234-1234-1234-123456789abc'; db = write(f'.gemini/antigravity-cli
 g = write(f'.gemini/antigravity-cli/brain/{i}/.system_generated/logs/transcript_full.jsonl', {'type': 'USER_INPUT', 'status': 'DONE', 'content': '<USER_REQUEST>\nask\nmore\n</USER_REQUEST>\n<ADDITIONAL_METADATA>x</ADDITIONAL_METADATA>'}, p('', tool_calls=[1]), p('trying', tool_calls=[1]), {'type': 'GENERIC', 'status': 'DONE', 'content': 'tool'}, p('done'))
 check('agy: turns', short(S.turns('agy', g)), [('ask\nmore', ['trying'], ['done'])]); check('agy: log of a process', S.logs('agy', os.getpid(), '/x'), [g]); check('agy: finished', S.busy('agy', os.getpid(), '/x'), False)
 e = write('empty.jsonl', u('nothing yet'))
-try: S.last_answer('claude', e); check('no answer is an error', 0, 1)
+try: S.messages('claude', e); check('no answer is an error', 0, 1)
 except S.SessionError: check('no answer is an error', 1, 1)
 print(f'logs: {len(fails)} failed'); sys.exit(bool(fails))
