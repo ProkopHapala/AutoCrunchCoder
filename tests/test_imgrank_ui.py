@@ -1,0 +1,64 @@
+"""imgrank page in a real (headless) Chrome: mouse, keyboard, tags, undo, security. Run: python3 -m pytest tests/test_imgrank_ui.py -s"""
+import json, sys, threading, time, urllib.error, urllib.request
+from pathlib import Path
+import pytest
+sys.path[:0] = [str(Path(__file__).parents[1]), str(Path(__file__).parent)]
+from test_imgrank import collection
+from imgrank.ranker import NOCAT, Ranker
+from imgrank.server import make_server
+from playwright.sync_api import sync_playwright
+
+@pytest.fixture
+def site(tmp_path):
+    collection(tmp_path, 100); R = Ranker(tmp_path, features=tmp_path/'vec.npz', seed=0); S = make_server(R, ['taste', 'finish'], 0); threading.Thread(target=S.serve_forever, daemon=True).start()
+    with sync_playwright() as p:
+        b = p.chromium.launch(executable_path='/usr/bin/google-chrome', headless=True); g = b.new_page(viewport=dict(width=1500, height=850)); errs = []; g.set_default_timeout(8000)
+        g.on('pageerror', lambda e: errs.append(str(e))); g.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None); g.goto(f'http://localhost:{S.server_port}'); g.wait_for_selector('.card'); idle(g); yield R, g, f'http://localhost:{S.server_port}'; b.close()
+    S.shutdown(); assert not errs, errs
+
+def idle(g): g.wait_for_timeout(500); g.wait_for_function("()=>!loading"); g.evaluate("()=>queue")   # 400 ms delay of refresh + requests
+def rows(g): return g.evaluate("()=>strips().map(s=>[...s.children].map(c=>c.dataset.k))")   # worst first
+def center(g, k): b = g.locator(f'[data-k="{k}"]').bounding_box(); return b['x'] + b['width']/2, b['y'] + b['height']/2
+def rank(g, k): return next(i + 1 for i, r in enumerate(rows(g)) if k in r)
+def visible(g): return g.evaluate("()=>strips().map(s=>[...s.children].filter(inView).map(c=>c.dataset.k))")
+def moves(R): return [e for e in R.live if e['type'] == 'move']
+
+def test_move_undo(site):
+    R, g, _ = site; a = visible(g); assert len(a) == 4 and all(len(r) >= 3 for r in a); m = R.predict('taste')[0]; assert max(m[R.row[k]] for k in a[0]) < min(m[R.row[k]] for k in a[3])
+    k = a[1][2]; g.mouse.move(*center(g, k)); g.keyboard.press('ArrowUp'); assert rank(g, k) == 3; g.keyboard.press('ArrowUp'); assert rank(g, k) == 4; idle(g)   # stays selected, although it moved from under the mouse
+    e = moves(R); assert [(q['img'], q['frm'], q['to']) for q in e] == [(k, 2, 3), (k, 3, 4)] and set(a[0]) <= set(e[1]['screen'][0]) and k not in sum(e[1]['screen'], [])
+    j = a[3][1]; x, y = center(g, j); _, y1 = center(g, a[0][1]); g.mouse.move(x, y); g.mouse.down(); g.mouse.move(x + 5, y + 60, steps=4); g.mouse.move(x, y1, steps=8); g.mouse.up(); assert rank(g, j) == 1   # drag from the best to the worst
+    i = a[2][0]; g.mouse.move(*center(g, i)); g.keyboard.press('1'); assert rank(g, i) == 1; idle(g); assert len(moves(R)) == 4 and len(R.pairs("taste")) > 20
+    g.keyboard.press('u'); idle(g); assert rank(g, i) == 3 and len(moves(R)) == 3; ids = sum(rows(g), []); assert len(ids) == len(set(ids))
+
+def test_scroll_agreement_to_the_end(site):
+    R, g, _ = site; a = visible(g); g.mouse.move(700, 300); g.wait_for_timeout(1700); n = len(sum(rows(g), [])); assert not R.judged('taste')
+    g.mouse.wheel(0, 1300); idle(g); g.wait_for_timeout(700); J = R.judged('taste'); assert J and set(J) <= set(sum(a, [])) and not any(J.values()) and len(sum(rows(g), [])) > n   # what was looked at and scrolled away
+    P = R.pairs('taste'); m = {k: i for i, r in enumerate(rows(g)) for k in r}; assert P and all(m[b] == m[w] + 1 and q == 0.2 for b, w, q in P); assert 'judged' in g.inner_text('#stats')
+    x = g.evaluate("()=>feed.scrollLeft"); g.mouse.move(900, 300); g.mouse.down(); g.mouse.move(600, 310, steps=6); g.mouse.up(); assert g.evaluate("()=>feed.scrollLeft") > x + 250 and not moves(R)   # horizontal drag only scrolls
+    for _ in range(40):
+        g.mouse.wheel(0, 3000); g.wait_for_timeout(120)
+        if g.is_visible('#end'): break
+    ids = sum(rows(g), []); assert len(ids) == len(set(ids)) == 200; n = len(R.judged('taste')); g.wait_for_timeout(1700); g.click('#again'); idle(g); assert len(R.judged('taste')) > n and not g.is_visible('#end') and g.evaluate("()=>feed.scrollLeft") == 0
+
+def test_tags(site):
+    R, g, _ = site; tag = lambda t: g.locator('.tag .t', has_text=t); g.click('#tabAuto'); g.wait_for_timeout(1600); tag('dragon').click(); idle(g); assert not R.judged('taste'); assert set(sum(rows(g), [])) <= {k for k in R.ids if R.index[k]['path'].startswith('dragon')} and 'of 100' in g.inner_text('#stats')
+    k = visible(g)[0][0]; g.mouse.move(*center(g, k)); g.keyboard.press('x'); idle(g); assert k not in sum(rows(g), []) and not R.has['dragon'][R.row[k]] and '99' in tag('dragon').inner_text(); g.keyboard.press('u'); idle(g); assert R.has['dragon'][R.row[k]]
+    g.click('#picked button'); idle(g); g.locator('.tag', has_text='dragon').locator('.star').click(); idle(g); g.click('#tabMine'); assert list(R.mine) == ['dragon'] and '100' in tag(NOCAT).inner_text(); tag(NOCAT).click(); idle(g); assert {R.index[k]['path'][:8] for k in sum(rows(g), [])} == {'princess'}
+    g.click('text=Edit list…'); assert g.input_value('#cats') == 'dragon\n'; g.fill('#cats', 'people: princess'); g.click('#dlg .main'); idle(g); assert list(R.mine) == ['princess'] and g.locator('#picked button').count() == 0
+    g.select_option('#nrank', '5'); idle(g); assert len(rows(g)) == 5 and all(rows(g)); g.mouse.move(*center(g, visible(g)[2][1])); g.keyboard.press(' '); assert g.is_visible('#big'); g.keyboard.press(' '); assert not g.is_visible('#big')
+    g.keyboard.press('x'); idle(g); assert R.visible.sum() == 199
+
+def test_save_restore(site):
+    R, g, _ = site; g.locator('.tag .t', has_text='dragon').click(); idle(g); a = visible(g); k = a[0][0]; g.mouse.move(*center(g, k)); g.keyboard.press('4'); g.wait_for_timeout(1700); g.click('#saveB'); g.wait_for_selector('#dlgS[open]'); assert g.input_value('#saveN') == 'dragon' and 'of 100' in g.inner_text('#saveT')
+    g.fill('#saveN', 'my dragons'); g.keyboard.press('Enter'); idle(g); D = R.saved('taste')['my dragons']['ranks']; now = visible(g); assert D[k] == 4 and all(D[q] == i for i, r in enumerate(now, 1) for q in r) and 'Saved' in g.inner_text('#msg')
+    j = now[3][1]; g.mouse.move(*center(g, j)); g.keyboard.press('1'); idle(g); g.click('#picked button'); idle(g); g.select_option('#nrank', '3'); idle(g)
+    g.click('#tabSaved'); assert 'model agrees' in g.inner_text('#tags'); g.locator('.tag .t', has_text='my dragons').click(); g.wait_for_function("()=>sel.length===1"); idle(g); assert len(rows(g)) == 4 and g.input_value('#nrank') == '4'; m = {q: i for i, r in enumerate(rows(g), 1) for q in r}; assert all(D[q] == m[q] for q in D if q in m) and R.placed(['dragon'], 'taste', 4, False)[j] == D[j]
+    g.locator('.tag .star').click(); idle(g); assert not R.saved('taste') and 'Nothing yet' in g.inner_text('#tags'); g.keyboard.press('u'); idle(g); assert R.saved('taste') and g.locator('.tag .t', has_text='my dragons').count() == 1
+
+def test_other_sites_are_refused(site):
+    R, g, url = site
+    def code(path, headers, data=None):
+        try: return urllib.request.urlopen(urllib.request.Request(url + path, data, headers)).status
+        except urllib.error.HTTPError as e: return e.code
+    assert code('/api/info', {}) == 200 and code('/api/info', {'Host': 'evil.example'}) == 403 and code('/api/hide', {'Content-Type': 'text/plain'}, json.dumps(dict(img=R.ids[0])).encode()) == 415 and R.visible.all()

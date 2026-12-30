@@ -13,6 +13,7 @@ AutoCrunchCoder/
 ├── molecule_renderer/   # Web-based 3D molecule viewer (Three.js)
 ├── prokop-bot/          # VS Code extension for IDE integration
 ├── agentterm/           # Small GTK terminal for coding agents — clickable files, previews, multi-line input box
+├── imgrank/             # Teaches a small model your taste in images by correcting its ranking (local web page)
 ├── tests/               # Experimental test drivers and examples
 ├── examples/            # Curated topic-specific examples
 ├── prompts/             # LLM prompt templates
@@ -212,6 +213,17 @@ See **[README.md](agentterm/README.md)** for usage. Standalone, uses only system
 | `test/check.py`, `test/*.raw` | Replays recorded output of claude, codex, agy and clicks in it |
 | `test/keys.py` | Keys, clipboard, input box, file list |
 
+## imgrank/ — Ranking of Images by Personal Taste
+
+See **[README.md](imgrank/README.md)** for usage. Standalone: `python3 -m imgrank <folder>`.
+
+| File | Role |
+|---|---|
+| `taste.py` | Gaussian process on pairwise comparisons (general taste + local corrections + first guess), Laplace approximation, uncertainty |
+| `features.py` | Images → SigLIP2 vectors (small or big model, float32, fits 4 GB GPU), first guess of quality (words or SILVA), text search, 16-bit images |
+| `ranker.py` | `Ranker`: image index by content hash, append-only `log.jsonl`, multiple tags per image (dictionary `tags.txt`, folders, user's categories), feed of images per rank, processing of new images in background, saved rankings, stars import, CSV export |
+| `server.py`, `index.html` | Local JSON API (stdlib `http.server`) and the page: rows = ranks, endless horizontal feed |
+
 ## examples/ — Curated Examples
 
 | Path | Essence |
@@ -269,6 +281,7 @@ Experimental scripts — run them to verify functionality. Full output must be v
 | `test_cpp_type_analyzer.py` | C++ tree-sitter analyzer — scope/class/call extraction |
 | `test_python_type_analyzer.py` | Python tree-sitter analyzer — imports, classes, calls |
 | `test_dependency_graph*.py` | Dependency graph builders (ctags + tree-sitter variants) |
+| `test_imgrank.py`, `test_imgrank_ui.py`, `test_imgrank_models.py` | Image ranking: math + simulated user, page in headless Chrome, real SigLIP2/SILVA |
 | `test_ctags.py` | ctags JSON processing — file/class grouping |
 | `test_tree_sitter.py` | Tree-sitter parser setup and node traversal |
 | `test_documenter*.py` | Code documentation generation (Doxygen + Markdown) |

@@ -101,6 +101,17 @@ Status legend: **[x]** implemented & tested · **[~]** partially implemented / W
 - [ ] GPU multi-device support
 - [ ] Molecule renderer: trajectory animation
 
+## 5. Image Ranking by Personal Taste
+*See [imgrank/README.md](imgrank/README.md)*
+
+- [x] Rows = ranks with endless feed, moving images up/down on a local web page (`imgrank/`)
+- [x] First guess by SigLIP2 (words or SILVA)
+- [x] Ranking while the remaining images are processed in the background
+- [x] Saved rankings: kept after re-ranking, the model is fitted to them, can be restored
+- [x] Several tags per image: found automatically, and user's own categories
+- [ ] Adding a tag to a batch of selected images
+- [~] Several criteria and vectors from own network (AFM images) — automated tests only, not yet tried on real AFM data
+
 ## Cross-Cutting
 
 - [x] Topical audit documentation (`docs/topical_audit/`)
