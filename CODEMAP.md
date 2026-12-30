@@ -221,7 +221,7 @@ See **[README.md](imgrank/README.md)** for usage. Standalone: `python3 -m imgran
 |---|---|
 | `taste.py` | Gaussian process on pairwise comparisons (general taste + local corrections + first guess), Laplace approximation, uncertainty |
 | `features.py` | Images → SigLIP2 vectors (small or big model, float32, fits 4 GB GPU), first guess of quality (words or SILVA), text search, 16-bit images |
-| `ranker.py` | `Ranker`: image index by content hash, append-only `log.jsonl`, multiple tags per image (dictionary `tags.txt`, folders, user's categories), feed of images per rank, processing of new images in background, saved rankings, stars import, CSV export |
+| `ranker.py` | `Ranker`: image index by content hash, append-only `log.jsonl`, multiple tags per image (dictionary `tags.txt`, folders, user's categories), feed of images per rank, processing of new images in background, saved rankings, export/import of the learned taste, stars import, CSV export |
 | `server.py`, `index.html` | Local JSON API (stdlib `http.server`) and the page: rows = ranks, endless horizontal feed |
 
 ## examples/ — Curated Examples
@@ -259,6 +259,7 @@ See **[README.md](imgrank/README.md)** for usage. Standalone: `python3 -m imgran
 | `doc/Providers/` | Per-provider setup notes (Anthropic, DeepSeek, Google, etc.) |
 | `docs/topical_audit/` | Four work-stream deep dives (literature, LLMs, codebase, scientific) |
 | `docs/pipelines_tutorial.md` | End-to-end tutorial: PDF pipeline + repo pipeline |
+| `docs/imgrank_user_guide.md` | imgrank step by step on a real collection: ranking, saving, export, backup, more folders |
 | `docs/repo_mapper_tutorial.md` | Repository mapper usage and output structure |
 | `docs/cpp_analyzer_status.md` | C++ tree-sitter analyzer: what works, known limitations |
 | `docs/python_analyzer_status.md` | Python tree-sitter analyzer status |

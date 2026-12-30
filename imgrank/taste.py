@@ -12,6 +12,7 @@ images. It also gives the uncertainty of each prediction, which is used to choos
 import numpy as np
 from scipy.linalg import cholesky, solve_triangular, cho_solve
 from scipy.spatial.distance import cdist
+from scipy.cluster.vq import kmeans2
 
 B_MEAN  = 1.0   # initially trust the first guess: 1 std of it = 1 logit
 S_B     = 0.5   # prior variance of b     (so that the first guess can be overruled)
@@ -58,3 +59,12 @@ def predict(post, B, own=None):
     Kjb = kernel(post['A'], B); k = np.flatnonzero(own >= 0); Kjb[own[k], k] += S_IMG
     A = solve_triangular(post['L'], Kjb, lower=True)
     return m + A.T @ post['u'], np.sqrt(np.maximum(v - (A**2).sum(0) + (solve_triangular(post['C'], A, lower=True)**2).sum(0), 0))
+
+def compress(post, npoint):
+    """The mean score as an explicit formula b*z + w.x + sum_k a_k exp(-|x-C_k|^2/(2*L2_LOC)), without the judged images. b,w are exact, g(x) is projected to few points C_k, which are centers of clusters of judged images"""
+    X, z = post['A']; al = solve_triangular(post['L'], post['u'], lower=True, trans='T'); rbf = lambda A, B: np.exp(-0.5/L2_LOC*cdist(A, B, 'sqeuclidean'))
+    C, _ = kmeans2(X, min(npoint, len(X)), seed=0, minit='++'); return B_MEAN + S_B*z @ al, S_ALL*X.T @ al, C, np.linalg.solve(rbf(C, C) + 1e-6*np.eye(len(C)), S_LOC*rbf(C, X) @ al)
+
+def evaluate(t, X, p):
+    """Score (up to a constant) of images with normalized vectors X and general first guess p, from a compiled taste t"""
+    return X @ t['w'] + (t['b']*p if t['b'] else 0) + np.exp(-t['g']*cdist(X, t['C'], 'sqeuclidean')) @ t['a']

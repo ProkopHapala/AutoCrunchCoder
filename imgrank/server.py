@@ -1,8 +1,8 @@
 """Local web server of imgrank: JSON API over Ranker + one HTML page. Listens only on this computer."""
-import io, json, traceback
+import base64, io, json, time, traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 from PIL import Image
 from .features import load_image
 
@@ -32,7 +32,9 @@ def make_server(R, crits, port):
         if path == '/api/seen':  R.seen(q['imgs'], q['pairs'], q['crit'], q['sel'], q['nrank']); return {}
         if path == '/api/untag': R.untag(q['img'], q['tag']); return {}
         if path == '/api/hide':  R.hide(q['img']); return {}
-        if path == '/api/saved':   return R.saved_list(q['crit'])
+        if path == '/api/saved':   return dict(saved=R.saved_list(q['crit']), tastes=[dict(name=k, n=t['n']) for k, t in R.tastes.get(R._file_name(q['crit']), {}).items()])
+        if path == '/api/import':  return R.import_taste(base64.b64decode(q['data'], validate=True), q['name'], q['crit'])
+        if path == '/api/forget':  R.remove_taste(q['name'], q['crit']); return {}
         if path == '/api/placed':  return dict(n=len(R.placed(q['sel'], q['crit'], q['nrank'], True)), total=int(R.select(q['sel']).sum()))
         if path == '/api/save':    return dict(n=R.save(q['name'], q['sel'], q['crit'], q['nrank']))
         if path == '/api/unsave':  R.unsave(q['name'], q['crit']); return {}
@@ -49,9 +51,11 @@ def make_server(R, crits, port):
             try: super().handle()
             except ConnectionResetError: pass   # the browser tab was closed
 
-        def send(self, code, body, ctype='application/json', cache='no-store'):
+        def send(self, code, body, ctype='application/json', cache='no-store', file=None):
             if ctype == 'application/json': body = json.dumps(body).encode()
-            self.send_response(code); self.send_header('Content-Type', ctype); self.send_header('Content-Length', str(len(body))); self.send_header('Cache-Control', cache); self.end_headers(); self.wfile.write(body)
+            self.send_response(code); self.send_header('Content-Type', ctype); self.send_header('Content-Length', str(len(body))); self.send_header('Cache-Control', cache)
+            if file: self.send_header('Content-Disposition', f"attachment; filename*=UTF-8''{quote(file)}")
+            self.end_headers(); self.wfile.write(body)
 
         def run(self, fun):
             # other web pages open in the browser must not reach this server: Host blocks DNS rebinding, JSON content type (see do_POST) blocks cross-site forms
@@ -67,6 +71,9 @@ def make_server(R, crits, port):
             if u.path == '/':              return self.send(200, HTML.read_bytes(), 'text/html; charset=utf-8')
             if u.path.startswith('/img/'): return self.send(200, jpeg(u.path[5:], 1600 if 'big' in q else 512), 'image/jpeg', 'max-age=31536000, immutable')
             if u.path == '/api/info':      return info()
+            if u.path == '/taste':
+                if q['crit'] not in crits: raise ValueError(f"unknown criterion: {q['crit']}")
+                return self.send(200, R.export_taste(q['crit']), 'application/octet-stream', file=f"taste_{R.root.name}_{time.strftime('%Y-%m-%d')}.npz")
             self.send(404, dict(error='not found'))
 
         def do_POST(self):

@@ -5,9 +5,10 @@ Everything is in <root>/.imgrank/ (images themselves are never touched):
     log.jsonl      every decision, append-only; this is the only file which cannot be regenerated
     index.json     image id -> path. The id is a hash of the content, so renaming or moving images does not lose the ranking
     categories.txt user's own list of tags, same format as the built-in dictionary tags.txt
+    tastes/        tastes imported from other collections
     vec_*.npz      image vectors        thumbs/  previews
 """
-import csv, hashlib, json, os, threading, time, traceback, uuid
+import csv, hashlib, io, json, os, re, threading, time, traceback, uuid, zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import numpy as np
@@ -19,6 +20,8 @@ VOCAB = Path(__file__).with_name('tags.txt')
 N_LAST = 200   # share of corrected images is measured on this many last images
 
 NOCAT = '(no category)'
+TASTE_FORMAT = 1
+N_POINTS = 32   # of the local taste in an exported file
 
 def read_vocab(txt):
     """[(group, tag, description)] from lines "group: tag, tag = description"; the group can be omitted"""
@@ -48,13 +51,14 @@ class Ranker:
         """With background=True returns at once and images are added in batches as they are processed; see self.load"""
         self.root = Path(root).resolve(); self.dir = self.root/'.imgrank'; self.lock = threading.RLock(); self.text_lock = threading.Lock(); self.rng = np.random.default_rng(seed)
         if not self.root.is_dir(): raise NotADirectoryError(self.root)
-        self.dir.mkdir(exist_ok=True); self.model = None; self.last_f = {}; self.stop = False; self.thread = None
+        self.dir.mkdir(exist_ok=True); self.model = None; self.last_f = {}; self.tastes = {}; self.posts = {}; self.fits = {}; self.prior_kind = 'none'; self.stop = False; self.thread = None
         self.ids = []; self.row = {}; self.index = {}; self.X = np.zeros((0, 1)); self.priors = {}; self._read_log(); files = self._files()
         self.load = dict(done=0, total=len(files), bad=0, running=True, error=None)
-        if features: self._load_external(features, files); return
+        if features: self._load_external(features, files); self._read_tastes(); return
         from . import features as F
         self.model = F.MODELS.get(model, model); prior = prior or ('silva' if self.model == F.BIG else 'words')
         if prior == 'silva' and self.model != F.BIG: raise ValueError(f"SILVA works only with --model big ({F.BIG})")
+        self.prior_kind = prior; self._read_tastes()
         if background: self._add([], None, {}); self.thread = threading.Thread(target=self._process_safe, args=(files, prior), daemon=True); self.thread.start()
         else:
             self._process(files, prior)
@@ -90,7 +94,7 @@ class Ranker:
         with self.lock:
             if len(D): self.X = np.concatenate([self.X, X]) if self.ids else np.asarray(X); self.priors = {k: np.concatenate([self.priors[k], p]) if self.ids else np.asarray(p, float) for k, p in priors.items()}; self.index.update(D); self.ids += list(D)
             self.row = {k: i for i, k in enumerate(self.ids)}; self.last_f = {c: np.concatenate([f, np.zeros(len(self.ids) - len(f))]) for c, f in self.last_f.items()}; self.posts = {}
-            self.Xn = self.X/np.linalg.norm(self.X, axis=1, keepdims=True); X = self.Xn - self.Xn.mean(0) if self.ids else self.Xn; s = np.sqrt((X**2).sum(1).mean()) if self.ids else 0; self.Xc = X/s if s > 0 else X
+            self.Xn = self.X/np.linalg.norm(self.X, axis=1, keepdims=True); self.mu = self.Xn.mean(0) if self.ids else 0.; X = self.Xn - self.mu; s = np.sqrt((X**2).sum(1).mean()) if self.ids else 0; self.s = s if s > 0 else 1.; self.Xc = X/self.s
             self.z = {k: zscore(p) for k, p in self.priors.items()}; self._replay(); self._tags()
 
     def _process_safe(self, files, prior):
@@ -148,7 +152,7 @@ class Ranker:
         if len(names) < len(I): print(f"imgrank: WARNING {len(I)-len(names)} images have no vector in {path}, left out")
         X = d['X'].astype(float)
         if X.shape[0] != len(names) or not np.isfinite(X).all(): raise ValueError(f"X in {path} has shape {X.shape} for {len(names)} names, or contains NaN/Inf")
-        self._write(self.dir/'index.json', json.dumps(I, indent=0)); self._add({where[n]: I[where[n]] for n in names}, X, {k[5:].lstrip('_'): d[k] for k in d.files if k.startswith('prior')}); self.load.update(done=len(files), running=False)
+        self._write(self.dir/'index.json', json.dumps(I, indent=0)); self.prior_kind = 'external' if any(k.startswith('prior') for k in d.files) else 'none'; self._add({where[n]: I[where[n]] for n in names}, X, {k[5:].lstrip('_'): d[k] for k in d.files if k.startswith('prior')}); self.load.update(done=len(files), running=False)
 
     # ---- tags
 
@@ -307,6 +311,62 @@ class Ranker:
                 L.append(dict(name=name, sel=e['sel'], of=e['of'], n=len(ks), time=e['time'], fit=float((f[:, None] > f[None, :])[up].mean()) if up.any() else None))
             return L
 
+    # ---- transfer of the learned taste to other collections
+
+    def _prior(self, crit): return self.priors.get(crit, self.priors.get(''))
+
+    def _guess(self, crit):
+        """First guess as a compiled taste: average of the imported ones, or the standardized general first guess"""
+        T = list(self.tastes.get(self._file_name(crit), {}).values()); d = self.X.shape[1]; p = self._prior(crit)
+        if T: return dict(w=sum(t['w'] for t in T)/len(T), b=sum(t['b'] for t in T)/len(T), C=np.concatenate([t['C'] for t in T]), a=np.concatenate([t['a'] for t in T])/len(T), g=np.concatenate([t['g'] for t in T]), n=sum(t['n'] for t in T))
+        return dict(w=np.zeros(d), b=1/p.std() if p is not None and p.std() > 0 else 0., C=np.zeros((0, d)), a=np.zeros(0), g=np.zeros(0), n=0)
+
+    def export_taste(self, crit):
+        """The learned taste as bytes of .npz: a formula for the score of any image, see taste.evaluate(). It contains also the imported tastes, but no images, names or comparisons"""
+        with self.lock:
+            self.predict(crit); G = self._guess(crit); post = self.fits.get(crit)
+            if post is None and not G['n']: raise ValueError("nothing was learned yet")
+            if post is not None:
+                b, w, C, a = taste.compress(post, N_POINTS)   # valid for centered and scaled vectors; convert to the original ones
+                G = dict(w=b*G['w'] + w/self.s, b=b*G['b'], C=np.concatenate([G['C'], C*self.s + self.mu]), a=np.concatenate([b*G['a'], a]), g=np.concatenate([G['g'], np.full(len(a), 0.5/taste.L2_LOC/self.s**2)]), n=G['n'] + len(post['f']))
+            f = io.BytesIO(); np.savez_compressed(f, format=TASTE_FORMAT, model=self.model or 'external', prior_kind=self.prior_kind if G['b'] else 'none', criterion=crit, **{k: np.float32(v) if k != 'n' else v for k, v in G.items()}); return f.getvalue()
+
+    def _parse_taste(self, data, crit):
+        """Check a taste file, which may come from anybody (no pickle, limited size), and that it fits to this collection"""
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as Z:
+                if sum(i.file_size for i in Z.infolist()) > 1 << 26: raise ValueError("too large")
+            d = {k: v for k, v in np.load(io.BytesIO(data), allow_pickle=False).items()}
+            if int(d['format']) != TASTE_FORMAT: raise ValueError(f"unknown version {d['format']}")
+            t = {k: d[k].astype(float) for k in ('w', 'b', 'C', 'a', 'g')}; t['n'] = int(d['n']); nw, K = t['w'].size, t['a'].size
+            if t['w'].shape != (nw,) or not nw or t['b'].shape != () or t['C'].shape != (K, nw) or t['a'].shape != (K,) or t['g'].shape != (K,): raise ValueError("inconsistent content")
+            if not all((np.abs(t[k]) < 1e6).all() for k in 'wbCag') or not (t['g'] > 0).all() or t['n'] < 1: raise ValueError("invalid values")   # NaN also fails
+        except (ValueError, KeyError, TypeError, OSError, EOFError, zipfile.BadZipFile) as e: raise ValueError(f"not a valid taste file ({e})") from e
+        model, kind = str(d['model']), str(d['prior_kind']); t['b'] = float(t['b'])
+        if model != (self.model or 'external'): raise ValueError(f"this taste was learned with the model {model}, but this collection uses {self.model or 'external vectors (--features)'}; start imgrank with the same --model")
+        if self.ids and nw != self.X.shape[1]: raise ValueError(f"vectors have {nw} components, but in this collection {self.X.shape[1]}")
+        if t['b'] and (kind != self.prior_kind or self.ids and self._prior(crit) is None): raise ValueError(f"this taste was learned with the first guess '{kind}', but this collection uses '{self.prior_kind}'; start imgrank with --prior {kind}")
+        return t
+
+    @staticmethod
+    def _file_name(s): return re.sub(r'[^\w +-]', '_', s).strip()[:80] or 'taste'
+
+    def _read_tastes(self):
+        for f in sorted((self.dir/'tastes').glob('*/*.npz')):
+            try: self.tastes.setdefault(f.parent.name, {})[f.stem] = self._parse_taste(f.read_bytes(), f.parent.name)
+            except ValueError as e: print(f"imgrank: WARNING imported taste '{f.stem}' is not used: {e}")
+
+    def import_taste(self, data, name, crit):
+        """Use a taste exported elsewhere as the first guess. It is copied to this collection; the same name replaces the older one"""
+        with self.lock:
+            t = self._parse_taste(data, crit); name = self._file_name(name); d = self.dir/'tastes'/self._file_name(crit); d.mkdir(parents=True, exist_ok=True); g = d/f'{name}.tmp'; g.write_bytes(data); os.replace(g, d/f'{name}.npz')
+            self.tastes.setdefault(self._file_name(crit), {})[name] = t; self.posts = {}; return dict(name=name, n=t['n'])
+
+    def remove_taste(self, name, crit):
+        with self.lock:
+            if name not in self.tastes.get(self._file_name(crit), {}): raise ValueError(f"there is no imported taste '{name}'")
+            c = self._file_name(crit); (self.dir/'tastes'/c/f'{name}.npz').unlink(); del self.tastes[c][name]; self.posts = {}
+
     # ---- model
 
     def pairs(self, crit):
@@ -328,16 +388,20 @@ class Ranker:
         return [p for p in P if p[0] in self.row and p[1] in self.row]
 
     def items(self, crit, ix=slice(None)):
-        z = self.z.get(crit, self.z.get('')); return self.Xc[ix], (np.zeros(len(self.ids)) if z is None else z)[ix]
+        """(vectors, first guess) as used by the model. Imported tastes replace the general first guess"""
+        z = self.z.get(crit, self.z.get(''))
+        if self.tastes.get(self._file_name(crit)): z = taste.evaluate(self._guess(crit), self.Xn, self._prior(crit)); z = z - z.mean()
+        return self.Xc[ix], (np.zeros(len(self.ids)) if z is None else z)[ix]
 
     def predict(self, crit):
         """Mean and std of the score of all images"""
+        if not self.ids: return np.zeros(0), np.zeros(0)
         if crit not in self.posts:
-            P = self.pairs(crit); post = None; own = np.full(len(self.ids), -1)
+            P = self.pairs(crit); post = None; own = np.full(len(self.ids), -1); A = self.items(crit)
             if P:
-                i, j = np.array([(self.row[a], self.row[b]) for a, b, _ in P]).T; ix, q = np.unique(np.concatenate([i, j]), return_inverse=True); own[ix] = np.arange(len(ix)); A = self.items(crit, ix)
-                f0 = self.last_f[crit][ix] if crit in self.last_f else None; post = taste.fit(A, q[:len(i)], q[len(i):], np.array([w for *_, w in P]), tol=1e-4, f0=f0)
-            m, s = taste.predict(post, self.items(crit), own); self.posts[crit] = (m, s); self.last_f[crit] = m
+                i, j = np.array([(self.row[a], self.row[b]) for a, b, _ in P]).T; ix, q = np.unique(np.concatenate([i, j]), return_inverse=True); own[ix] = np.arange(len(ix))
+                f0 = self.last_f[crit][ix] if crit in self.last_f else None; post = taste.fit((A[0][ix], A[1][ix]), q[:len(i)], q[len(i):], np.array([w for *_, w in P]), tol=1e-4, f0=f0)
+            m, s = taste.predict(post, A, own); self.posts[crit] = (m, s); self.fits[crit] = post; self.last_f[crit] = m
         return self.posts[crit]
 
     def ranks(self, sel, crit, nrank):

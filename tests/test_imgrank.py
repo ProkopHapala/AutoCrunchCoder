@@ -1,5 +1,5 @@
 """imgrank without neural networks: math against finite differences, and a simulated user with a hidden taste. Run: python3 -m pytest tests/test_imgrank.py -s"""
-import json, sys, time
+import io, json, sys, time
 from pathlib import Path
 import numpy as np, pytest
 from PIL import Image
@@ -99,6 +99,28 @@ def test_saved_ranking(tmp_path):
     R.save('first', sel, 'taste', 4); assert len(R.saved('taste')) == 1 and R.saved('taste')['first']['ranks'][k] == 4; R.unsave('first', 'taste'); assert not R.saved_list('taste')
     with pytest.raises(ValueError): R.restore('first', 'taste')
     with pytest.raises(ValueError): R.save('x', ['princess'], 'taste', 4)
+
+def test_transfer_of_taste(tmp_path):
+    """Taste learned in one folder ranks another folder with completely different images"""
+    T = collection(tmp_path/'all', 150, groups=('a', 'b')); d = np.load(tmp_path/'all'/'vec.npz'); N = d['names']; U = {}
+    for g in 'ab':   # split to two independent folders
+        r = tmp_path/g; r.mkdir(); s = np.array([n[0] == g for n in N]); (tmp_path/'all'/g).rename(r/'x'); names = [f'x/{n[2:]}' for n in N[s]]; np.savez(r/'vec.npz', names=np.array(names), X=d['X'][s], prior=d['prior'][s]); U[g] = {f'x/{k[2:]}': v for k, v in T.items() if k[0] == g}
+    A = Ranker(tmp_path/'a', features=tmp_path/'a'/'vec.npz', seed=0); B = Ranker(tmp_path/'b', features=tmp_path/'b'/'vec.npz', seed=0)
+    with pytest.raises(ValueError): A.export_taste('taste')
+    simulate(A, U['a'], [], 4, np.random.default_rng(0)); m0 = B.predict('taste')[0].copy(); a0 = accuracy(B, U['b'], []); data = A.export_taste('taste'); from_file = dict(np.load(io.BytesIO(data))); assert set(from_file) == {'format', 'model', 'prior_kind', 'criterion', 'w', 'b', 'C', 'a', 'g', 'n'} and len(from_file['C']) == 32   # no images, names or comparisons
+    c = np.corrcoef(taste.evaluate(A._parse_taste(data, 'taste'), A.Xn, A._prior('taste')), A.predict('taste')[0])[0, 1]; print(f"compiled and full taste: correlation {c:.3f}"); assert c > .95
+    t = B.import_taste(data, '../../from a.x', 'taste'); assert t['name'] == '______from a_x' and [p.name for p in (tmp_path/'b'/'.imgrank'/'tastes'/'taste').iterdir()] == ['______from a_x.npz']; a1 = accuracy(B, U['b'], []); print(f"folder never ranked: accuracy {a0:.3f} -> {a1:.3f} with imported taste ({len(data)/1e3:.0f} kB, {t['n']} images)"); assert a1 > a0 + .08
+    assert not B.judged('taste') and len(B.predict('taste')[0]) == 150 and B.feed([], 'taste', 4, [], [200]*4)['stats']['n'] == 150   # images of the other folder are not shown
+    C = Ranker(tmp_path/'b', features=tmp_path/'b'/'vec.npz'); assert np.allclose(C.predict('taste')[0], B.predict('taste')[0], atol=2e-3)   # used also after restart
+    simulate(B, U['b'], [], 3, np.random.default_rng(1)); a2 = accuracy(B, U['b'], [], new=True); print(f"and after own ranking {a2:.3f}"); assert a2 > a1 and np.load(io.BytesIO(B.export_taste('taste')))['n'] > t['n']
+    c = np.corrcoef(taste.evaluate(B._parse_taste(B.export_taste('taste'), 'taste'), B.Xn, B._prior('taste')), B.predict('taste')[0])[0, 1]; print(f"exported again: correlation {c:.3f}"); assert c > .95   # contains both
+    E = Ranker(tmp_path/'b', features=tmp_path/'b'/'vec.npz'); E.remove_taste(t['name'], 'taste'); assert not E.tastes['taste']; [E.log('undo', act=e['id']) for e in E.live]; assert np.allclose(E.predict('taste')[0], m0, atol=1e-6)
+    p = dict(np.load(io.BytesIO(data)))
+    for bad in (dict(w=p['w']*np.nan), dict(w=p['w'][:5], C=p['C'][:, :5]), dict(C=p['C'][1:]), dict(model='other'), dict(prior_kind='silva'), dict(a=np.array([{}]*len(p['a']), object)), dict(g=-p['g'])):
+        f = io.BytesIO(); np.savez(f, **{**p, **bad})
+        with pytest.raises(ValueError): E.import_taste(f.getvalue(), 'bad', 'taste')
+    with pytest.raises(ValueError): E.import_taste(b'hello', 'bad', 'taste')
+    assert not E.tastes['taste']
 
 def test_old_log_without_ranks(tmp_path):
     collection(tmp_path, 40); R = Ranker(tmp_path, features=tmp_path/'vec.npz', seed=0); ids = [[c['id'] for c in r] for r in R.feed([], 'taste', 3, [], [4]*3)['rows']]; more = [c['id'] for c in R.feed([], 'taste', 3, sum(ids, []), [1]*3)['rows'][2]]; k = ids[0].pop(); R.move(k, 1, 3, 3, [], 'taste', ids)

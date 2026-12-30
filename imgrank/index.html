@@ -14,7 +14,7 @@ button{cursor:pointer} button:hover{background:#404040} button.main{background:v
 aside{background:var(--panel);border-top:1px solid var(--line);display:flex;flex-direction:column;min-height:0;padding:8px 0 0}
 .tabs{display:flex;padding:0 8px 8px} .tabs button{flex:1;border-radius:0;padding:4px 2px} .tabs button:first-child{border-radius:4px 0 0 4px} .tabs button:last-child{border-radius:0 4px 4px 0} .tabs [aria-selected=true]{background:#555;font-weight:600}
 #find{margin:0 8px 6px} #tags{overflow:auto;flex:1;padding:0 8px 8px}
-#tags .fit{color:var(--dim);font-size:12px;padding:0 6px 6px} #tags h4{margin:9px 0 2px;font-size:12px;font-weight:600;color:var(--dim)}
+#tags .bar{display:flex;gap:5px;flex-wrap:wrap} #tags .name{flex:1;min-width:0;padding:2px 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} #tags .num{color:var(--dim);font-variant-numeric:tabular-nums} #tags .fit{color:var(--dim);font-size:12px;padding:0 6px 6px} #tags h4{margin:9px 0 2px;font-size:12px;font-weight:600;color:var(--dim)}
 .tag{display:flex;align-items:center} .tag button{border:0;background:none;padding:2px 6px;text-align:left} .tag button:hover{background:#383838}
 .tag .t{flex:1;min-width:0;display:flex;justify-content:space-between;gap:6px} .tag .t span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .tag .t span+span{color:var(--dim);font-variant-numeric:tabular-nums}
 .tag.on .t{background:var(--sel);color:#1c1c1c} .tag.on .t span+span{color:#1c1c1c} .tag.zero .t{opacity:.45} .tag .star{color:#777} .tag .star.on{color:var(--sel)}
@@ -55,6 +55,7 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid var(--line);bord
   <p class="hint">Separate by commas or lines. The model looks for each of them in all images. Groups and better descriptions are optional:<br><code>machine: spacecraft = spaceship in space, tank</code></p>
   <textarea id="cats" aria-label="Categories" placeholder="dragon, princess, spacecraft = spaceship"></textarea>
   <p><button class="main" value="ok">Save and tag images</button> <button value="">Cancel</button></p></form></dialog>
+<input type="file" id="tfile" accept=".npz" hidden>
 <dialog id="dlgS"><form method="dialog"><b>Save ranking</b>
   <p id="saveT" class="hint"></p>
   <p><label>Name <input id="saveN" autocomplete="off" required style="width:75%"></label></p>
@@ -63,7 +64,7 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid var(--line);bord
 <script>
 const $=id=>document.getElementById(id), el=(t,c,p,txt)=>{const e=document.createElement(t); if(c)e.className=c; if(txt!=null)e.textContent=txt; if(p)p.append(e); return e}
 const feed=$('feed'), NOCAT='(no category)'
-let sel=[], cur=null, R=4, left=[], gen=0, loading=false, mouse=[-1,-1], tags=[], saved=[], catTxt='', tab=localStorage.imgrank_tab||'auto', search=true
+let sel=[], cur=null, R=4, left=[], gen=0, loading=false, mouse=[-1,-1], tags=[], saved=[], tastes=[], catTxt='', tab=localStorage.imgrank_tab||'auto', search=true
 const msg=t=>{ $('msg').textContent=t||'' }
 async function api(path,body){ const r=await fetch(path,body&&{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}), d=await r.json(); if(!r.ok) throw new Error(d.error); return d }
 const fail=e=>{ msg(e.message); console.error(e) }
@@ -125,12 +126,18 @@ function drop(c){ const k=c.dataset.k, t=sel[sel.length-1]; if(t===NOCAT)return 
 function undo(){ send('/api/undo',{crit:crit()}); queue=queue.then(e=>{ if(!e)return; const c=e.img&&card(e.img); if(e.type==='move'&&c&&e.of===R){ put(c,e.frm); c.classList.remove('moved','user'); select(c); msg('Move undone.'); refresh() } else { msg('Undone.'); loadTags(); reload() } }) }
 
 // ---- tags
-async function loadTags(){ try{ const d=await api('/api/tags',{sel}); tags=d.tags; catTxt=d.categories; drawTags(); saved=await api('/api/saved',{crit:crit()}); if(tab==='saved')drawTags() }catch(e){ fail(e) } }
+async function loadTags(){ try{ const d=await api('/api/tags',{sel}); tags=d.tags; catTxt=d.categories; drawTags(); { const d=await api('/api/saved',{crit:crit()}); saved=d.saved; tastes=d.tastes } if(tab==='saved')drawTags() }catch(e){ fail(e) } }
 function drawSaved(T,f){
+  const top=el('div','bar',T), x=el('button','',top,'Export taste'), i=el('button','',top,'Import taste…'); x.title='Download what the model has learned here as a small file for use in another folder or computer. It contains no images.'; x.onclick=()=>{ x.blur(); exportTaste() }; i.onclick=()=>{ i.blur(); $('tfile').click() }
+  if(tastes.length) el('h4','',T,'imported tastes')
+  for(const q of tastes){ const d=el('div','tag',T), t=el('div','name',d,q.name); t.title=`${q.name}: learned on ${q.n} images elsewhere`; el('span','num',d,q.n); const r=el('button','star',d,'✕'); r.title='Stop using this taste'; r.setAttribute('aria-label','Remove taste '+q.name); r.onclick=()=>{ r.blur(); if(confirm(`Stop using the imported taste “${q.name}” in this folder? Your own ranking stays.`)){ send('/api/forget',{crit:crit(),name:q.name}); queue.then(()=>{ loadTags(); reload() }) } } }
+  el('h4','',T,'saved rankings')
   if(!saved.length) el('p','hint',T,'Nothing yet. Rank some images and press Save ranking.')
   for(const q of saved) if(q.name.toLowerCase().includes(f)){ const d=el('div','tag',T), b=el('button','t',d); el('span','',b,q.name); el('span','',b,q.n); b.title=`${q.sel.join(' + ')||'all images'}, ${q.of} ranks, ${q.time.replace('T',' ')}\nClick to put the images back to these ranks`; b.onclick=()=>restore(q)
     const x=el('button','star',d,'✕'); x.title='Delete this saved ranking (U brings it back)'; x.setAttribute('aria-label','Delete '+q.name); x.onclick=()=>{ x.blur(); send('/api/unsave',{crit:crit(),name:q.name}); msg(`“${q.name}” deleted. U brings it back.`); queue.then(()=>{ loadTags(); refresh() }) }
     if(q.fit!=null){ const h=el('div','fit',T,`model agrees ${Math.round(100*q.fit)}%`); h.title='Share of image pairs which the model alone puts in the same order as you did' } } }
+async function exportTaste(){ try{ await queue; const r=await fetch('/taste?'+new URLSearchParams({crit:crit()})); if(!r.ok) throw new Error((await r.json()).error); const a=el('a'); a.href=URL.createObjectURL(await r.blob()); a.download=decodeURIComponent((r.headers.get('Content-Disposition')||'').split("''")[1]||'taste.npz'); a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),10000); msg('Taste exported: '+a.download) }catch(e){ fail(e) } }
+$('tfile').onchange=()=>{ const f=$('tfile').files[0]; $('tfile').value=''; if(!f)return; const r=new FileReader(); r.onerror=()=>fail(r.error); r.onload=async()=>{ try{ await queue; const d=await api('/api/import',{crit:crit(),name:f.name.replace(/\.npz$/i,''),data:r.result.split(',')[1]||''}); msg(`Imported “${d.name}”, learned on ${d.n} images.`); reload(); loadTags() }catch(e){ fail(e) } }; r.readAsDataURL(f) }
 const restore=q=>{ select(null); send('/api/restore',{crit:crit(),name:q.name}); queue=queue.then(d=>{ if(!d)return; sel=d.sel; $('nrank').value=d.nrank; document.activeElement.blur(); reload(); loadTags(); msg(`“${q.name}” restored. U takes it back.`) }) }
 async function saveDialog(){ document.activeElement.blur(); flush(true); try{ await queue; const d=await api('/api/placed',{...base(),nrank:R}); if(d.n<2) return msg('Nothing to save yet: move or look through some images first.')
   $('saveT').textContent=`${d.n} images which you moved or looked at, of ${d.total} in ${sel.join(' + ')||'all images'}.`+(d.n<d.total?' The rest is not included, because you have not seen it yet.':''); $('saveN').value=(saved.find(q=>q.of===R&&q.sel.join()===[...sel].sort().join())||{name:sel.join(' + ')||'all images'}).name; $('dlgS').returnValue=''; $('dlgS').showModal(); $('saveN').select() }catch(e){ fail(e) } }

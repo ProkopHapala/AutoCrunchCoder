@@ -56,6 +56,13 @@ def test_save_restore(site):
     g.click('#tabSaved'); assert 'model agrees' in g.inner_text('#tags'); g.locator('.tag .t', has_text='my dragons').click(); g.wait_for_function("()=>sel.length===1"); idle(g); assert len(rows(g)) == 4 and g.input_value('#nrank') == '4'; m = {q: i for i, r in enumerate(rows(g), 1) for q in r}; assert all(D[q] == m[q] for q in D if q in m) and R.placed(['dragon'], 'taste', 4, False)[j] == D[j]
     g.locator('.tag .star').click(); idle(g); assert not R.saved('taste') and 'Nothing yet' in g.inner_text('#tags'); g.keyboard.press('u'); idle(g); assert R.saved('taste') and g.locator('.tag .t', has_text='my dragons').count() == 1
 
+def test_export_import_taste(site, tmp_path_factory):
+    R, g, _ = site; a = visible(g); g.mouse.move(*center(g, a[0][0])); g.keyboard.press('4'); idle(g); g.click('#tabSaved')
+    with g.expect_download() as d: g.click('text=Export taste')
+    f = tmp_path_factory.mktemp('t')/d.value.suggested_filename; d.value.save_as(f); assert f.name.startswith('taste_') and f.read_bytes() == R.export_taste('taste')
+    g.set_input_files('#tfile', f); g.wait_for_function("()=>$('msg').textContent.startsWith('Imported')"); idle(g); assert list(R.tastes['taste']) == [f.stem.replace('.', '_')] and g.locator('#tags .name').count() == 1
+    g.on('dialog', lambda q: q.accept()); g.locator('#tags .star').first.click(); idle(g); g.wait_for_timeout(300); assert not R.tastes['taste'] and g.locator('#tags .name').count() == 0
+
 def test_other_sites_are_refused(site):
     R, g, url = site
     def code(path, headers, data=None):

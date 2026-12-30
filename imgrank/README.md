@@ -2,6 +2,8 @@
 
 Images are shown in 3-5 rows. A row is a rank (best on the top), the horizontal direction is an endless feed. The model puts each image to a rank; you compare neighbours and move up or down only what is wrong. The model learns from it at once and re-sorts everything ahead of you. Works for art as well as for scientific images (e.g. generated AFM images of molecules).
 
+**[User guide](../docs/imgrank_user_guide.md)**: step by step on a real collection, where your ranking is saved, how to back it up, what happens in another folder.
+
 ## Start
 
 ```bash
@@ -51,6 +53,15 @@ Tags are guesses: strong matches are reliable, weak ones often not. `X` corrects
 - Click it in the *Saved* tab to put the images back to the saved ranks. It replaces your later moves in that selection; `U` takes it back.
 - Saving under the same name replaces the older version. `✕` deletes it, then the model stops using it.
 
+## Use the learned taste in another folder
+
+```bash
+python3 -m imgrank ~/Pictures/refs --export-taste my_taste.npz
+python3 -m imgrank ~/Pictures/generated --import-taste my_taste.npz
+```
+
+Or *Export taste* / *Import taste…* in the *Saved* tab. The file (0.1 MB) contains only a compiled formula for the score, not the judged images or comparisons. It works on completely different images and on another computer. Details in the [user guide](../docs/imgrank_user_guide.md#what-happens-in-a-different-folder).
+
 ## Results
 
 ```bash
@@ -87,6 +98,6 @@ python3 -m imgrank afm_images --criteria realistic,correct --features vec.npz
 | `ranker.py` | collection, tags, log, feed (not judged and uncertain images first), export |
 | `server.py`, `index.html` | local web page; accessible only from this computer |
 
-Everything is saved in `<root>/.imgrank/`, your images are never changed. `log.jsonl` contains all your decisions as plain text; **back up this file**, the rest can be computed again (except `categories.txt` with your categories). Images are identified by content, so you can rename and move them.
+Everything is saved in `<root>/.imgrank/`, your images are never changed. `log.jsonl` contains all your decisions as plain text; **back up this file**, the rest can be computed again (except `categories.txt` with your categories). Every opened folder is a separate collection with its own ranking and its own learned taste, unless you import one. Images are identified by content, so you can rename and move them.
 
 Tests: `python3 -m pytest tests/test_imgrank.py -s` (math, simulated user), `tests/test_imgrank_ui.py` (page in Chrome), `tests/test_imgrank_models.py` (real networks).
