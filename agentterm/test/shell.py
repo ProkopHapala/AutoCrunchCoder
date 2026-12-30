@@ -24,4 +24,12 @@ for a in ('claude', 'codex', 'agy'):
     app.send('two\nlines'); spin(.8); check(f'{a}: message from the box arrives', 'GOT lines' in app.seen())
     run('quit'); check(f'{a}: box disappears after the end', not app.box.get_visible() and app.agent is None)
 w = t.get_column_count(); t.feed(b'\r\n' + b'x' * (w - 1) + b'Z\r\n'); spin(.3); c = t.get_cursor_position()[1]; check('last column is read', app.rows(c - 1, c - 1).rstrip('\n').endswith('Z') and len(app.rows(c - 1, c - 1).rstrip('\n')) == w)
+t.feed(b''.join(b'\r\nold %d' % i for i in range(200))); spin(.3); adj = t.get_vadjustment(); end = adj.get_value()
+for d in (60, 60.4, 1.5): adj.set_value(end - d); spin(.2); v = int(adj.get_value()); check(f'scrolled back by {d} lines', app.top() == v, f'{app.top()} {v}')
+adj.set_value(end); t.feed(f'\x1b[2J\x1b[Hfile://{tmp}/not-yet.html\r\n'.encode()); spin(.3); pad = t.get_style_context().get_padding(t.get_state_flags())
+class Click: button = 1; type = A.Gdk.EventType.BUTTON_PRESS; state = A.Gdk.ModifierType(0); x = pad.left + 12.5 * t.get_char_width(); y = pad.top + .5 * t.get_char_height()
+A.Vte.Terminal.hyperlink_check_event = lambda *_: None               # it wants a real event
+check('click on a link to a missing file does not reach the agent', app.on_click(t, Click) and not app.press and 'no such file' in app.info.get_text(), app.info.get_text())
+u = '● file:///data/some/long_name.html'; check('link works from its first letter to the last', all('///data/some/long_name.html' in A.candidates([u], 0, c) for c in range(2, len(u))) and not A.candidates([u], 0, 1))
+two = ['  see', '  file:///data/some/lo      12 body{x', '  ng_name.html              13 a.css', '  end']; check('link in two lines beside a panel', all('///data/some/long_name.html' in A.candidates(two, r, c) for r, c in ((1, 3), (1, 20), (2, 4))), A.candidates(two, 1, 20)); check('file in the panel', 'a.css' in A.candidates(two, 2, 32), A.candidates(two, 2, 32))
 print(f'shell: {len(fails)} failed'); sys.exit(bool(fails))

@@ -30,7 +30,9 @@ def from_uri(u):
 
 def candidates(lines, row, col):
     "texts under (row, col) which may be a path, longest first; agents break long paths into lines by themselves, so neighbour lines are joined"
-    line = lines[row]
+    left = [re.split(r'(?<=\S) {2,}(?=\S)', l)[0] for l in lines]        # without the panel which claude may show on the right
+    if col < len(left[row]): lines = left
+    line = lines[row]; col = next((m.end() for m in re.finditer('file://', line) if m.start() <= col < m.end()), col)   # mouse on 'file:' means the path behind it
     if col >= len(line) or not re.match(CH, line[col]): return []
     a = b = col
     while a > 0 and re.match(CH, line[a-1]): a -= 1
@@ -324,7 +326,7 @@ class Tab(Gtk.Box):
         "number of the first visible row; on the full-screen page of a program VTE counts from an offset which the scrollbar does not know"
         t = self.term; n = t.get_row_count(); seen = self.seen().rstrip(); v = int(t.get_vadjustment().get_value()); c = t.get_cursor_position()[1]
         for r in [v] + list(range(max(0, c - n + 1), c + 1)):
-            if self.rows(r, r + n - 1).rstrip() == seen: return r
+            if any(self.rows(r, r + n - 1 + more).rstrip() == seen for more in (0, 1, 2)): return r   # scrolled back, VTE counts also rows which are visible only partly
         raise RuntimeError(f'agentterm: visible text not found, scrollbar at {v}, cursor row {c}, {n} rows')
     def text_at(self, x, y):
         "(lines around the mouse, row in them, column)"
@@ -334,7 +336,7 @@ class Tab(Gtk.Box):
     def files_at(self, x, y, uri, strict):
         "(existing files under the mouse, what was looked for); strict: a word must look like a path, 'src' in a sentence does not"
         link = from_uri(uri) if uri else None; texts = candidates(*self.text_at(x, y)); ask = ([link[1]] if link else []) + [c for c in texts if not strict or re.search(r'/|\.\w', c)]
-        return ([link[1]] if link and link[0] == 'web' else self.resolve(ask) if ask else []), uri or (texts[-1] if texts else 'nothing under the mouse')
+        return ([link[1]] if link and link[0] == 'web' else self.resolve(ask) if ask else []), uri or next((c for c in reversed(texts) if c.startswith('//')), texts[-1] if texts else 'nothing under the mouse')
     def open_any(self, hit): self.open(hit[0]) if len(hit) == 1 else Recent(self, {p: os.path.getmtime(p) for p in hit})
     def on_click(self, term, e):
         if e.button == 3 and e.type == Gdk.EventType.BUTTON_PRESS and not e.state & Gdk.ModifierType.SHIFT_MASK: self.on_menu(e); return True   # Shift: for the program
@@ -343,8 +345,9 @@ class Tab(Gtk.Box):
         if e.type != Gdk.EventType.BUTTON_PRESS: return bool(ctrl)
         hit, what = self.files_at(e.x, e.y, term.hyperlink_check_event(e), not ctrl)
         if hit: self.press = (e.x, e.y, hit); return True                # opened on release; the agent does not see this click
-        if ctrl: self.say(f'no such file: {what}')
-        return bool(ctrl)
+        gone = re.match(r'(file:)?//', what)                             # a link to a file which does not exist (yet); claude would show it in its own panel
+        if ctrl or gone: self.say(f'no such file: {what}')
+        return bool(ctrl or gone)
     def on_menu(self, e):
         "right click: what can be done with the file under the mouse, then with this tab"
         self.unhover(); items = []; name = lambda p: p if len(p) < 50 else '…' + p[-49:]

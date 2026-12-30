@@ -144,6 +144,7 @@ The font is taken from the settings of xfce4-terminal, if there are any.
 
 | Problem | Reason and help |
 |---|---|
+| A click opens claude's own text panel on the right | agentterm did not recognize a file there, so claude got the click. Try Ctrl+click: the line at the bottom says what was looked for. Esc, or a click on `← back`, closes the panel. |
 | A click does nothing | Try Ctrl+click: the line at the bottom says what was looked for. Paths with spaces are found only if the agent sent a hidden link. |
 | "only a part of it was searched" | Searching stops after 0.7 s in a very large project. Start in a subdirectory. |
 | A file is not found by its short name | `.git`, `node_modules`, `target`, `__pycache__`, `venv`, `.venv` and `.cache` are not searched. A full or relative path works there too. |
