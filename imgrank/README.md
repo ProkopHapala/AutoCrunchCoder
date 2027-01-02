@@ -12,6 +12,21 @@ python3 -m imgrank ~/Pictures/refs        # from the root of this repository, th
 
 First start downloads the vision model. Then the page opens at once and you can rank the first images after a few seconds, while the others are processed in the background (progress is in the header) and mixed into the part of the feed which you do not see yet. Images are taken in random order, so the first ones already represent the whole folder. Results are saved, later starts process only new images; an interrupted run continues where it ended.
 
+**Launcher (Xfce and other desktops):** `imgrank/launch.sh [folder]` asks for a folder if none is given, finds a free port and opens the page in the browser. To have it in the menu, save this as `~/.local/share/applications/imgrank.desktop`, with the full path to your copy of the repository (`~` does not work there):
+
+```ini
+[Desktop Entry]
+Type=Application
+Name=imgrank
+Comment=Rank images by your taste
+Exec=/home/YOU/git/AutoCrunchCoder/imgrank/launch.sh %f
+Icon=image-x-generic
+Terminal=true
+Categories=Graphics;
+```
+
+For one fixed collection write its full path instead of `%f`. Needs `zenity` and `curl`.
+
 | `--model` | download | GTX 1650 | GPU memory | first guess of the ranking |
 |---|---|---|---|---|
 | `small` (default) | 1.5 GB | 30 images/s | 0.6 GB | similarity to words "beautiful, masterful" minus "ugly, low quality"; weak |
@@ -26,7 +41,10 @@ Needs `torch transformers safetensors sentencepiece scipy numpy Pillow` (tests a
 | `↑` `↓`, or drag up/down | better / worse. The image under the mouse is the selected one |
 | `1`...`5` | put directly to this rank |
 | wheel, `←` `→`, or drag sideways | scroll |
+| `Home` `End`, `⇤` `⇥` | first / last images; the scrollbar covers all images |
+| *Re-rank* | sort everything again by what the model has learned, not judged images first |
 | `Space` | enlarge |
+| *Zoom on hover*, `Z` | show the image under the mouse in its original size, or as large as fits the screen; ranking works as usual meanwhile |
 | `X` | the image does not belong to the last selected tag; without a selected tag: hide the image |
 | `U` | undo |
 
@@ -34,6 +52,8 @@ Needs `torch transformers safetensors sentencepiece scipy numpy Pillow` (tests a
 - Images which you looked at (over 1 s) and scrolled past without moving count as weak agreement (0.2 of a decision).
 - Ranks are equal parts of the current selection. An image which you placed stays where you put it (blue dot) as long as you use the same tags and number of ranks; elsewhere the model decides, using what it learned.
 - *You corrected x %* should decrease as the model learns. It is a flattering measure, because you see the model's opinion before you decide.
+
+Click the folder name in the upper left corner to open another folder; *Quit* ends the program.
 
 ## Tags
 
@@ -60,7 +80,7 @@ python3 -m imgrank ~/Pictures/refs --export-taste my_taste.npz
 python3 -m imgrank ~/Pictures/generated --import-taste my_taste.npz
 ```
 
-Or *Export taste* / *Import taste…* in the *Saved* tab. The file (0.1 MB) contains only a compiled formula for the score, not the judged images or comparisons. It works on completely different images and on another computer. Details in the [user guide](../docs/imgrank_user_guide.md#what-happens-in-a-different-folder).
+Or *Export taste* / *Import taste…* in the header of the page; several imported tastes are mixed with weights set in the tab *Saved*. The file (0.1 MB) contains only a compiled formula for the score, not the judged images or comparisons. It works on completely different images and on another computer. Details in the [user guide](../docs/imgrank_user_guide.md#what-happens-in-a-different-folder).
 
 ## Results
 

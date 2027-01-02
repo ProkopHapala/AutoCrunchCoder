@@ -13,7 +13,7 @@ def site(tmp_path):
     collection(tmp_path, 100); R = Ranker(tmp_path, features=tmp_path/'vec.npz', seed=0); S = make_server(R, ['taste', 'finish'], 0); threading.Thread(target=S.serve_forever, daemon=True).start()
     with sync_playwright() as p:
         b = p.chromium.launch(executable_path='/usr/bin/google-chrome', headless=True); g = b.new_page(viewport=dict(width=1500, height=850)); errs = []; g.set_default_timeout(8000)
-        g.on('pageerror', lambda e: errs.append(str(e))); g.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None); g.goto(f'http://localhost:{S.server_port}'); g.wait_for_selector('.card'); idle(g); yield R, g, f'http://localhost:{S.server_port}'; b.close()
+        g.on('pageerror', lambda e: errs.append(str(e))); g.on('console', lambda m: errs.append(m.text) if m.type == 'error' and '409' not in m.text else None); g.goto(f'http://localhost:{S.server_port}'); g.wait_for_selector('.card'); idle(g); yield R, g, f'http://localhost:{S.server_port}'; b.close()
     S.shutdown(); assert not errs, errs
 
 def idle(g): g.wait_for_timeout(500); g.wait_for_function("()=>!loading"); g.evaluate("()=>queue")   # 400 ms delay of refresh + requests
@@ -32,14 +32,21 @@ def test_move_undo(site):
     g.keyboard.press('u'); idle(g); assert rank(g, i) == 3 and len(moves(R)) == 3; ids = sum(rows(g), []); assert len(ids) == len(set(ids))
 
 def test_scroll_agreement_to_the_end(site):
-    R, g, _ = site; a = visible(g); g.mouse.move(700, 300); g.wait_for_timeout(1700); n = len(sum(rows(g), [])); assert not R.judged('taste')
-    g.mouse.wheel(0, 1300); idle(g); g.wait_for_timeout(700); J = R.judged('taste'); assert J and set(J) <= set(sum(a, [])) and not any(J.values()) and len(sum(rows(g), [])) > n   # what was looked at and scrolled away
+    R, g, _ = site; a = visible(g); g.mouse.move(700, 300); g.wait_for_timeout(1700); pics = lambda: g.evaluate("()=>feed.querySelectorAll('.card img[src]').length"); assert len(sum(rows(g), [])) == 200 and 20 < pics() < 120 and not R.judged('taste')   # all images have a place, few are loaded
+    g.mouse.wheel(0, 1300); idle(g); g.wait_for_timeout(700); J = R.judged('taste'); assert J and set(J) <= set(sum(a, [])) and not any(J.values())   # what was looked at and scrolled away
     P = R.pairs('taste'); m = {k: i for i, r in enumerate(rows(g)) for k in r}; assert P and all(m[b] == m[w] + 1 and q == 0.2 for b, w, q in P); assert 'judged' in g.inner_text('#stats')
     x = g.evaluate("()=>feed.scrollLeft"); g.mouse.move(900, 300); g.mouse.down(); g.mouse.move(600, 310, steps=6); g.mouse.up(); assert g.evaluate("()=>feed.scrollLeft") > x + 250 and not moves(R)   # horizontal drag only scrolls
-    for _ in range(40):
-        g.mouse.wheel(0, 3000); g.wait_for_timeout(120)
-        if g.is_visible('#end'): break
-    ids = sum(rows(g), []); assert len(ids) == len(set(ids)) == 200; n = len(R.judged('taste')); g.wait_for_timeout(1700); g.click('#again'); idle(g); assert len(R.judged('taste')) > n and not g.is_visible('#end') and g.evaluate("()=>feed.scrollLeft") == 0
+    g.keyboard.press('End'); g.wait_for_timeout(600); assert g.evaluate("()=>feed.scrollLeft+feed.clientWidth>=feed.scrollWidth-2&&[...feed.querySelectorAll('.card')].filter(inView).every(c=>c.firstChild.naturalWidth>0)") and pics() < 120; last = visible(g)
+    g.keyboard.press('Home'); g.wait_for_timeout(600); k = visible(g)[0][0]; g.mouse.move(*center(g, k)); g.keyboard.press('4'); idle(g); assert rank(g, k) == 4 and len(moves(R)) == 1   # the rest is sorted again
+    g.click('#last'); g.wait_for_timeout(1700); assert sum(map(len, visible(g))) > 5; ids = sum(rows(g), []); assert len(ids) == len(set(ids)) == 200; n = len(R.judged('taste')); g.wait_for_timeout(300); g.click('#again'); idle(g); assert len(R.judged('taste')) > n and g.evaluate("()=>feed.scrollLeft") == 0
+
+def test_zoom_on_hover(site):
+    R, g, _ = site; a = visible(g); shown = lambda: g.evaluate("()=>$('peek').hidden?null:$('peek').firstChild.src.match(/img.(\\w+)/)[1]"); g.mouse.move(*center(g, a[1][1])); g.wait_for_timeout(400); assert shown() is None
+    g.keyboard.press('z'); g.wait_for_timeout(400); assert g.is_checked('#hover') and shown() == a[1][1]; b = g.evaluate("()=>{const m=$('peek').firstChild,b=m.getBoundingClientRect();return [b.width,b.height,m.naturalWidth,m.naturalHeight]}"); assert b[:2] == b[2:]   # small image: original size
+    g.mouse.move(*center(g, a[2][0])); g.wait_for_timeout(400); assert shown() == a[2][0]; g.keyboard.press('ArrowUp'); assert rank(g, a[2][0]) == 4 and shown() == a[2][0]; idle(g)   # mouse and keys work through it
+    g.evaluate("()=>{$('peek').firstChild.style.cssText='width:5000px;height:4000px'}"); b = g.evaluate("()=>{const b=$('peek').firstChild.getBoundingClientRect();return [b.width,b.height]}"); assert b[0] <= 1500 and b[1] <= 850
+    k = a[3][0]; x, y = center(g, k); g.mouse.move(x, y); g.wait_for_timeout(300); g.mouse.down(); g.mouse.move(x, y + 60, steps=4); assert shown() is None; g.mouse.up(); g.mouse.move(700, 5); g.wait_for_timeout(300); assert shown() is None
+    g.reload(); g.wait_for_selector('.card'); idle(g); assert g.is_checked('#hover')
 
 def test_tags(site):
     R, g, _ = site; tag = lambda t: g.locator('.tag .t', has_text=t); g.click('#tabAuto'); g.wait_for_timeout(1600); tag('dragon').click(); idle(g); assert not R.judged('taste'); assert set(sum(rows(g), [])) <= {k for k in R.ids if R.index[k]['path'].startswith('dragon')} and 'of 100' in g.inner_text('#stats')
@@ -61,7 +68,14 @@ def test_export_import_taste(site, tmp_path_factory):
     with g.expect_download() as d: g.click('text=Export taste')
     f = tmp_path_factory.mktemp('t')/d.value.suggested_filename; d.value.save_as(f); assert f.name.startswith('taste_') and f.read_bytes() == R.export_taste('taste')
     g.set_input_files('#tfile', f); g.wait_for_function("()=>$('msg').textContent.startsWith('Imported')"); idle(g); assert list(R.tastes['taste']) == [f.stem.replace('.', '_')] and g.locator('#tags .name').count() == 1
+    assert R.root.name in g.inner_text('#root') and g.title().startswith(R.root.name) and str(R.root) in g.get_attribute('#root', 'title')   # which folder is opened
+    g.locator('#tags .mix input').fill('0.4'); g.wait_for_timeout(200); idle(g); assert next(iter(R.tastes['taste'].values()))['weight'] == .4 and g.inner_text('#tags .mix span') == '100 %'
     g.on('dialog', lambda q: q.accept()); g.locator('#tags .star').first.click(); idle(g); g.wait_for_timeout(300); assert not R.tastes['taste'] and g.locator('#tags .name').count() == 0
+
+def test_old_tab(site):
+    """Tab opened before the program switched to another folder: nothing it sends is accepted, and it says so"""
+    R, g, _ = site; a = visible(g); n = len(R.live); g.evaluate("()=>{info.started='123'}"); g.mouse.move(*center(g, a[1][1])); g.evaluate("()=>{const e=console.error;console.error=()=>{}}"); g.keyboard.press('ArrowUp'); g.wait_for_selector('#ended'); assert str(R.root) in g.inner_text('#ended') and len(R.live) == n and not moves(R)
+    g.keyboard.press('1'); g.wait_for_timeout(300); assert len(R.live) == n; g.click('#ended button'); g.wait_for_selector('.card'); idle(g); assert not g.query_selector('#ended'); g.evaluate("()=>{info.started='123';document.dispatchEvent(new Event('visibilitychange',{bubbles:true}))}"); g.wait_for_selector('#ended')
 
 def test_other_sites_are_refused(site):
     R, g, url = site

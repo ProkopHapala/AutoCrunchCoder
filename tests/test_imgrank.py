@@ -122,6 +122,17 @@ def test_transfer_of_taste(tmp_path):
     with pytest.raises(ValueError): E.import_taste(b'hello', 'bad', 'taste')
     assert not E.tastes['taste']
 
+def test_mixture_of_tastes(tmp_path):
+    """Weighted average of two imported tastes, independent of how large their scores are"""
+    collection(tmp_path, 100, groups=('a',)); R = Ranker(tmp_path, features=tmp_path/'vec.npz'); d = R.X.shape[1]; rng = np.random.default_rng(0); w1, w2 = rng.normal(size=(2, d)); z0 = R.items('taste')[1].copy()
+    def file(w): f = io.BytesIO(); np.savez(f, format=1, model='external', prior_kind='none', criterion='taste', w=w, b=0., C=rng.normal(size=(3, d)), a=np.zeros(3), g=np.ones(3), n=10); return f.getvalue()
+    s1, s2 = ((v - v.mean())/v.std() for v in (R.Xn @ w1, R.Xn @ w2)); cor = lambda R, v: np.corrcoef(R.items('taste')[1], v)[0, 1]
+    R.import_taste(file(w1), 'A', 'taste'); assert np.allclose(R.items('taste')[1], R.Xn @ w1 - (R.Xn @ w1).mean(), atol=1e-4); R.import_taste(file(100*w2), 'B', 'taste'); assert cor(R, s1 + s2) > .9999   # B does not win by its size
+    R.weight_taste('B', 'taste', .25); assert cor(R, s1 + .25*s2) > .9999; R = Ranker(tmp_path, features=tmp_path/'vec.npz'); assert cor(R, s1 + .25*s2) > .9999   # remembered
+    R.weight_taste('A', 'taste', 0); assert cor(R, s2) > .9999; R.weight_taste('B', 'taste', 0); assert np.allclose(R.items('taste')[1], z0)   # nothing is used: general first guess
+    for w in (-1, 2, float('nan')):
+        with pytest.raises(ValueError): R.weight_taste('A', 'taste', w)
+
 def test_old_log_without_ranks(tmp_path):
     collection(tmp_path, 40); R = Ranker(tmp_path, features=tmp_path/'vec.npz', seed=0); ids = [[c['id'] for c in r] for r in R.feed([], 'taste', 3, [], [4]*3)['rows']]; more = [c['id'] for c in R.feed([], 'taste', 3, sum(ids, []), [1]*3)['rows'][2]]; k = ids[0].pop(); R.move(k, 1, 3, 3, [], 'taste', ids)
     R.log('seen', criterion='taste', imgs=ids[1] + more, pairs=[[more[0], ids[1][0]]]); assert R.placed([], 'taste', 3, True) == {k: 3, **dict.fromkeys(ids[1], 2), more[0]: 3}

@@ -108,7 +108,8 @@ Status legend: **[x]** implemented & tested · **[~]** partially implemented / W
 - [x] First guess by SigLIP2 (words or SILVA)
 - [x] Ranking while the remaining images are processed in the background
 - [x] Saved rankings: kept after re-ranking, the model is fitted to them, can be restored
-- [~] Export/import of the learned taste to other folders (small file without images)
+- [~] Export/import of the learned taste to other folders (small file without images), weighted mixture of several
+- [~] Desktop launcher, opening of another folder and quit from the page
 - [x] Several tags per image: found automatically, and user's own categories
 - [ ] Adding a tag to a batch of selected images
 - [~] Several criteria and vectors from own network (AFM images) — automated tests only, not yet tried on real AFM data

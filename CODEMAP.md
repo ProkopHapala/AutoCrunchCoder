@@ -222,6 +222,7 @@ See **[README.md](imgrank/README.md)** for usage. Standalone: `python3 -m imgran
 | `taste.py` | Gaussian process on pairwise comparisons (general taste + local corrections + first guess), Laplace approximation, uncertainty |
 | `features.py` | Images → SigLIP2 vectors (small or big model, float32, fits 4 GB GPU), first guess of quality (words or SILVA), text search, 16-bit images |
 | `ranker.py` | `Ranker`: image index by content hash, append-only `log.jsonl`, multiple tags per image (dictionary `tags.txt`, folders, user's categories), feed of images per rank, processing of new images in background, saved rankings, export/import of the learned taste, stars import, CSV export |
+| `launch.sh` | Start from a desktop launcher: folder dialog, free port, opens the browser |
 | `server.py`, `index.html` | Local JSON API (stdlib `http.server`) and the page: rows = ranks, endless horizontal feed |
 
 ## examples/ — Curated Examples

@@ -11,9 +11,9 @@ cd ~/git/AutoCrunchCoder
 python3 -m imgrank ~/bakY700/Graphic/Inspiration/2D_stuff
 ```
 
-Open <http://localhost:8377>. The first images can be ranked after a few seconds, the rest is processed in the background (about 40 s for this folder on GTX 1650). `Ctrl+C` in the terminal ends the program. Every decision is written to disk immediately, there is no need to save before closing.
+Open <http://localhost:8377>. The opened folder is shown in the upper left corner and in the title of the browser tab. Click it to open another folder: choose a recent one, write a path, or *Browse…*. The first images can be ranked after a few seconds, the rest is processed in the background (about 40 s for this folder on GTX 1650). **Quit** in the upper right corner ends the program (or `Ctrl+C` in the terminal, or closing the terminal window). Closing only the browser tab does not end it. Every decision is written to disk immediately, there is no need to save before closing.
 
-After an update of the code (`git pull`, new commit) restart the program and reload the page; otherwise the old version keeps running.
+After an update of the code (`git pull`) the running program is still the old one. When you reload the page, the button *Restart to update* appears.
 
 ## 2. Choose what to rank
 
@@ -29,7 +29,9 @@ The model finds these in all images by itself. If an image does not belong there
 
 ## 3. Rank
 
-Rows are ranks, 4 = best. Scroll with the wheel, compare neighbouring rows, and move only what is wrong: `↑` `↓`, drag, or a number `1`–`4`. What you look at and leave counts as agreement, so do not scroll past images which you have not judged.
+Rows are ranks, 4 = best. Scroll with the wheel, compare neighbouring rows, and move only what is wrong: `↑` `↓`, drag, or a number `1`–`4`. What you look at and leave counts as agreement, so do not scroll slowly past images which you have not judged. Images which were visible for less than about one second do not count, so you can jump with the scrollbar, `Home` and `End`; the scrollbar covers all images of the selection.
+
+A move sorts again the images to the right of the visible part. **Re-rank** in the header sorts everything and returns to the start, with images not judged yet first.
 
 ## 4. Save the ranking
 
@@ -108,7 +110,7 @@ There are two different things:
 
 ### Take your taste to other images: export / import
 
-On the page: tab *Saved* → **Export taste** downloads a small file (0.1 MB). In the other folder: tab *Saved* → **Import taste…**. The images there are re-sorted at once.
+On the page: **Export taste** in the header downloads a small file (0.1 MB). In the other folder: **Import taste…**. The images there are re-sorted at once.
 
 The same from the command line:
 
@@ -119,7 +121,8 @@ python3 -m imgrank ~/Pictures/generated --import-taste ~/my_taste.npz      # nee
 
 - The file can be sent by e-mail and used on another computer, on completely different images.
 - What you rank in the new folder is learned on top of the imported taste. The original folder does not change. To carry it further, export again: the new file contains both.
-- More tastes can be imported, e.g. yours and a colleague's; their scores are averaged. `✕` stops using one; your own ranking stays.
+- More tastes can be imported, e.g. from two folders or from a colleague. The model uses their weighted average; set the weights by the sliders in the tab *Saved* (0 = not used). `✕` removes one; your own ranking stays.
+- Averaging is exact, because the score is linear in `w`, `b` and `a_k`. Tastes are first scaled to the same spread of scores in the opened folder, otherwise the one learned from more images would win.
 - It transfers what the model has *learned*. Named saved rankings, moves and tags belong to the original images and are not transferred.
 - Both folders must use the same `--model` and `--prior`; otherwise the import is refused with an explanation. With `--features` it is up to you that the vectors come from the same network.
 

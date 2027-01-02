@@ -316,9 +316,11 @@ class Ranker:
     def _prior(self, crit): return self.priors.get(crit, self.priors.get(''))
 
     def _guess(self, crit):
-        """First guess as a compiled taste: average of the imported ones, or the standardized general first guess"""
-        T = list(self.tastes.get(self._file_name(crit), {}).values()); d = self.X.shape[1]; p = self._prior(crit)
-        if T: return dict(w=sum(t['w'] for t in T)/len(T), b=sum(t['b'] for t in T)/len(T), C=np.concatenate([t['C'] for t in T]), a=np.concatenate([t['a'] for t in T])/len(T), g=np.concatenate([t['g'] for t in T]), n=sum(t['n'] for t in T))
+        """First guess as a compiled taste: weighted average of the imported ones, or the standardized general first guess"""
+        T = [t for t in self.tastes.get(self._file_name(crit), {}).values() if t['weight'] > 0]; d = self.X.shape[1]; p = self._prior(crit)
+        if T:   # a taste learned from more images has larger scores, therefore all are scaled to the same (average) spread in this collection. The score is linear in w,b,a
+            c = np.array([t['weight'] for t in T]); c /= c.sum(); s = np.array([taste.evaluate(t, self.Xn, p).std() for t in T]) if self.ids else np.ones(len(T)); c = np.where(s > 0, c*(c @ s)/np.where(s > 0, s, 1), c)
+            return dict(w=sum(q*t['w'] for q, t in zip(c, T)), b=sum(q*t['b'] for q, t in zip(c, T)), C=np.concatenate([t['C'] for t in T]), a=np.concatenate([q*t['a'] for q, t in zip(c, T)]), g=np.concatenate([t['g'] for t in T]), n=sum(t['n'] for t in T))
         return dict(w=np.zeros(d), b=1/p.std() if p is not None and p.std() > 0 else 0., C=np.zeros((0, d)), a=np.zeros(0), g=np.zeros(0), n=0)
 
     def export_taste(self, crit):
@@ -338,7 +340,7 @@ class Ranker:
                 if sum(i.file_size for i in Z.infolist()) > 1 << 26: raise ValueError("too large")
             d = {k: v for k, v in np.load(io.BytesIO(data), allow_pickle=False).items()}
             if int(d['format']) != TASTE_FORMAT: raise ValueError(f"unknown version {d['format']}")
-            t = {k: d[k].astype(float) for k in ('w', 'b', 'C', 'a', 'g')}; t['n'] = int(d['n']); nw, K = t['w'].size, t['a'].size
+            t = {k: d[k].astype(float) for k in ('w', 'b', 'C', 'a', 'g')}; t['n'] = int(d['n']); t['weight'] = 1.; nw, K = t['w'].size, t['a'].size
             if t['w'].shape != (nw,) or not nw or t['b'].shape != () or t['C'].shape != (K, nw) or t['a'].shape != (K,) or t['g'].shape != (K,): raise ValueError("inconsistent content")
             if not all((np.abs(t[k]) < 1e6).all() for k in 'wbCag') or not (t['g'] > 0).all() or t['n'] < 1: raise ValueError("invalid values")   # NaN also fails
         except (ValueError, KeyError, TypeError, OSError, EOFError, zipfile.BadZipFile) as e: raise ValueError(f"not a valid taste file ({e})") from e
@@ -355,12 +357,24 @@ class Ranker:
         for f in sorted((self.dir/'tastes').glob('*/*.npz')):
             try: self.tastes.setdefault(f.parent.name, {})[f.stem] = self._parse_taste(f.read_bytes(), f.parent.name)
             except ValueError as e: print(f"imgrank: WARNING imported taste '{f.stem}' is not used: {e}")
+        f = self.dir/'tastes'/'weights.json'
+        for c, W in (json.loads(f.read_text()) if f.exists() else {}).items():
+            for k, w in W.items():
+                if k in self.tastes.get(c, {}): self.tastes[c][k]['weight'] = w
 
     def import_taste(self, data, name, crit):
         """Use a taste exported elsewhere as the first guess. It is copied to this collection; the same name replaces the older one"""
         with self.lock:
             t = self._parse_taste(data, crit); name = self._file_name(name); d = self.dir/'tastes'/self._file_name(crit); d.mkdir(parents=True, exist_ok=True); g = d/f'{name}.tmp'; g.write_bytes(data); os.replace(g, d/f'{name}.npz')
-            self.tastes.setdefault(self._file_name(crit), {})[name] = t; self.posts = {}; return dict(name=name, n=t['n'])
+            T = self.tastes.setdefault(self._file_name(crit), {}); t['weight'] = T[name]['weight'] if name in T else 1.; T[name] = t; self.posts = {}; return dict(name=name, n=t['n'])
+
+    def weight_taste(self, name, crit, w):
+        """Relative weight of an imported taste in their average, 0 = not used"""
+        with self.lock:
+            T = self.tastes.get(self._file_name(crit), {})
+            if name not in T: raise ValueError(f"there is no imported taste '{name}'")
+            if not 0 <= w <= 1: raise ValueError(f"weight must be between 0 and 1, not {w}")
+            T[name]['weight'] = float(w); self._write(self.dir/'tastes'/'weights.json', json.dumps({c: {k: t['weight'] for k, t in T.items()} for c, T in self.tastes.items()}, indent=1)); self.posts = {}
 
     def remove_taste(self, name, crit):
         with self.lock:
@@ -390,7 +404,7 @@ class Ranker:
     def items(self, crit, ix=slice(None)):
         """(vectors, first guess) as used by the model. Imported tastes replace the general first guess"""
         z = self.z.get(crit, self.z.get(''))
-        if self.tastes.get(self._file_name(crit)): z = taste.evaluate(self._guess(crit), self.Xn, self._prior(crit)); z = z - z.mean()
+        if any(t['weight'] > 0 for t in self.tastes.get(self._file_name(crit), {}).values()): z = taste.evaluate(self._guess(crit), self.Xn, self._prior(crit)); z = z - z.mean()
         return self.Xc[ix], (np.zeros(len(self.ids)) if z is None else z)[ix]
 
     def predict(self, crit):
