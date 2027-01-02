@@ -28,6 +28,13 @@ main{position:relative;min-width:0;min-height:0;display:grid;grid-template-colum
 .card.user::after{content:"";position:absolute;right:5px;top:5px;width:9px;height:9px;border-radius:50%;background:var(--moved);border:1px solid #000}
 .card.moved{border-color:var(--moved)} .card.sel{border-color:var(--sel)} .card.drag{cursor:grabbing;opacity:.8;z-index:1}
 footer{color:var(--dim);font-size:13px} kbd{background:#333;border:1px solid var(--line);border-radius:3px;padding:0 5px;color:var(--fg);font:12px system-ui} #msg{color:var(--sel);margin-left:auto}
+.b{display:none!important} body.bank .b{display:revert!important} body.bank .g{display:none!important}
+body.bank footer{flex-wrap:nowrap} body.bank footer>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} body.bank #msg{flex:none}
+body.bank main{grid-template-columns:auto 84px minmax(0,1fr)} body.bank #ref{display:flex!important} #ref{flex-direction:column;align-items:center;gap:6px;padding:10px;background:var(--panel);overflow:auto} #refT,#about{font-size:12px;color:var(--dim);max-width:190px;overflow-wrap:anywhere;white-space:pre-line}
+.refc{flex:none;border:3px solid var(--fg);background:#1f1f1f} .refc img{width:100%;height:100%;object-fit:contain;display:block} body.bank #labels small{text-align:center}
+.card.unusable img{opacity:.25} .card.unusable::before{content:"unusable";position:absolute;inset:auto 0 45%;text-align:center;font-size:13px;z-index:1}
+body.bank #peek img{width:30vw} #big.pair{gap:14px} #big.pair figure{margin:0;text-align:center;color:var(--fg)} #big.pair img{width:min(47vw,88vh)} #big.blink img{width:min(94vw,88vh)} #big.blink figure:not(.on){display:none}
+body:not(.paged) .p{display:none!important} .card.conf::after{background:transparent;border:2px solid var(--moved)} .card .bar{position:absolute;left:3px;bottom:3px;top:3px;width:6px;background:#000a;border-radius:3px} .card .bar i{position:absolute;left:0;right:0;bottom:0;border-radius:3px} .card .hint{position:absolute;left:12px;bottom:4px;margin:0;padding:1px 6px;border-radius:3px;background:#000c;color:#fff;font-size:12px}
 #peek{position:fixed;inset:0;display:flex;align-items:center;pointer-events:none;z-index:1} #peek img{max-width:100vw;max-height:100vh;box-shadow:0 0 0 2px var(--sel),0 0 30px #000}
 #big{position:fixed;inset:0;background:#111e;display:flex;align-items:center;justify-content:center;z-index:2} #big img{max-width:98vw;max-height:98vh}
 dialog{background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:6px;width:min(560px,94vw)} dialog::backdrop{background:#000a} dialog textarea{width:100%;height:220px;font-family:ui-monospace,monospace;font-size:13px}
@@ -36,25 +43,32 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid var(--line);bord
 <header>
   <button id="root"></button>
   <button id="tagB">Tags</button><span id="picked"></span>
-  <label>Ranks <select id="nrank"><option>3<option selected>4<option>5</select></label>
-  <button id="again" title="Sort everything again by what the model has learned and go to the start. Images which you have not judged yet come first.">Re-rank</button>
-  <button id="home" title="Go to the first images (Home)" aria-label="Go to the start">⇤</button><button id="last" title="Go to the last images (End)" aria-label="Go to the end">⇥</button>
+  <label class="g">Ranks <select id="nrank"><option>3<option selected>4<option>5</select></label>
+  <button id="again" class="g" title="Sort everything again by what the model has learned and go to the start. Images which you have not judged yet come first.">Re-rank</button>
+  <button id="home" class="g" title="Go to the first images (Home)" aria-label="Go to the start">⇤</button><button id="last" class="g" title="Go to the last images (End)" aria-label="Go to the end">⇥</button>
   <label title="Show the image under the mouse in its original size, or as large as fits the screen (Z)"><input type="checkbox" id="hover"> Zoom on hover</label>
-  <button id="saveB">Save ranking…</button>
-  <button id="impB" title="Use what the model learned in another folder">Import taste…</button>
-  <button id="expB" title="Download what the model has learned here as a small file for use in another folder or computer. It contains no images.">Export taste</button>
-  <label id="critL">Rank by <select id="crit"></select></label>
+  <span class="b"><button id="prev" title="Previous group (P)">◀</button> <button id="next" title="Next group (N), without confirming this one">▶</button> <button id="okB" class="main" title="Everything in this group is in the right row, go to the next one (Enter)">✓ All right, next</button></span>
+  <button id="expJ" class="b" title="Download judgements.json. The same file is kept up to date in the folder .imgrank of the bank.">Export judgements</button>
+  <label class="g" title="Show one screen of images after another. Only images which you have not decided yet are offered, and nothing is sorted again while you work on a page."><input type="checkbox" id="pages"> Pages</label>
+  <button id="okP" class="p main" title="All images of this page are in the right row (Enter)">✓ Page is right, next</button><button id="skipP" class="p" title="Another page; this one is not confirmed and comes again later (N)">Skip</button>
+  <button id="chkB" class="g" title="Find images whose rank contradicts your other decisions most, they may be mistakes">Check my ranking</button>
+  <label class="g" title="A bar on the left side of each image which you have decided: the higher and more red, the more its rank contradicts your other decisions"><input type="checkbox" id="barB"> Strain</label>
+  <button id="saveB" class="g">Save ranking…</button>
+  <button id="impB" class="g" title="Use what the model learned in another folder">Import taste…</button>
+  <button id="expB" class="g" title="Download what the model has learned here as a small file for use in another folder or computer. It contains no images.">Export taste</button>
+  <label id="critL" title="Each aspect has its own independent ranking of the same images">Rank by <select id="crit"></select></label>
   <span id="load" role="status" hidden></span><button id="updB" class="main" hidden title="The program was changed on disk after this one was started">Restart to update</button><span id="stats"></span>
   <button id="quitB" title="End the program. Your ranking is saved.">Quit</button>
 </header>
 <aside>
-  <div class="tabs" role="tablist"><button role="tab" id="tabMine">My tags</button><button role="tab" id="tabAuto">Found</button><button role="tab" id="tabSaved">Saved</button></div>
+  <div class="tabs g" role="tablist"><button role="tab" id="tabMine">My tags</button><button role="tab" id="tabAuto">Found</button><button role="tab" id="tabSaved">Saved</button></div>
   <input id="find" placeholder="Filter tags" aria-label="Filter tags" autocomplete="off">
   <div id="tags"></div>
 </aside>
-<main><div id="labels"></div><div id="feed"></div></main>
+<main><div id="ref" class="b"><b>Reference</b><div class="refc"><img alt="reference"></div><div id="refT"></div><div id="about"></div></div><div id="labels"></div><div id="feed"></div></main>
 <footer>
-  <span><kbd>↑</kbd> <kbd>↓</kbd> or drag: better / worse · <kbd>1</kbd>–<kbd id="kmax">4</kbd> set rank · wheel or <kbd>←</kbd> <kbd>→</kbd> scroll · <kbd>Home</kbd> <kbd>End</kbd> · <kbd>Space</kbd> enlarge · <kbd>Z</kbd> zoom on hover · <kbd>X</kbd> <span id="xhelp"></span> · <kbd>U</kbd> undo</span>
+  <span class="b"><kbd>1</kbd>–<kbd>5</kbd> put to this class (also confirms the row where it is) · <kbd>↑</kbd> <kbd>↓</kbd> or drag · <kbd>Space</kbd> side by side · <kbd>Tab</kbd> blink · <kbd>X</kbd> unusable · <kbd>U</kbd> undo · <kbd>Enter</kbd> all is right, next group · <kbd>N</kbd> <kbd>P</kbd> next / previous · <kbd>Z</kbd> zoom on hover · <kbd>I</kbd> settings of a placed image</span>
+  <span class="g"><span class="p"><kbd>Enter</kbd> page is right, next · <kbd>N</kbd> skip · </span><kbd>↑</kbd> <kbd>↓</kbd> or drag: better / worse · <kbd>1</kbd>–<kbd id="kmax">4</kbd> set rank · wheel or <kbd>←</kbd> <kbd>→</kbd> scroll · <kbd>Home</kbd> <kbd>End</kbd> · <kbd>Space</kbd> enlarge · <kbd>Z</kbd> zoom on hover · <kbd>X</kbd> <span id="xhelp"></span> · <kbd>U</kbd> undo</span>
   <span id="msg" role="status"></span>
 </footer>
 <div id="peek" hidden></div>
@@ -80,6 +94,7 @@ const $=id=>document.getElementById(id), el=(t,c,p,txt)=>{const e=document.creat
 const feed=$('feed'), NOCAT='(no category)'
 let sel=[], cur=null, R=4, gen=0, loading=false, mouse=[-1,-1], tags=[], saved=[], tastes=[], catTxt='', tab=localStorage.imgrank_tab||'auto', search=true
 const msg=t=>{ $('msg').textContent=t||'' }
+let bank=null   // reference mode: {ranks: names from the best, groups: in the order of work}
 async function api(path,body){ const r=await fetch(path,body&&{method:'POST',headers:{'Content-Type':'application/json','X-Imgrank':info.started},body:JSON.stringify(body)}), d=await r.json(); if(d.stale&&!$('ended'))stale(d.error); if(!r.ok) throw new Error(d.error); return d }
 let info={}
 function stale(t){ const e=over(t.replace(/. Reload the tab$/,'.')); el('button','main',e,'Reload').onclick=()=>location.reload() }
@@ -87,7 +102,7 @@ function stale(t){ const e=over(t.replace(/. Reload the tab$/,'.')); el('button'
 addEventListener('visibilitychange',()=>{ if(!document.hidden&&info.started&&!$('ended')) api('/api/info').then(d=>{ if(d.started!==info.started)stale(`This tab is old. imgrank has now open ${d.root}.`) }).catch(()=>{}) })
 const fail=e=>{ msg(e.message); console.error(e) }
 // decisions are sent one after another in the order in which they were made
-let queue=Promise.resolve(); const send=(path,body)=>queue=queue.then(()=>api(path,body)).catch(e=>{ fail(e); throw e }).catch(()=>{ reload() })
+let queue=Promise.resolve(); const send=(path,body)=>queue=queue.then(()=>api(path,body)).then(d=>{ if(/move|confirm|undo|save|restore/.test(path))barsSoon(); return d }).catch(e=>{ fail(e); throw e }).catch(()=>{ reload() })
 const crit=()=>$('crit').value, base=()=>({sel,crit:crit()})
 
 // ---- strips: rank R is on the top
@@ -95,11 +110,18 @@ const strip=r=>feed.children[R-r], strips=()=>Array.from({length:R},(_,i)=>strip
 const view=()=>[feed.scrollLeft,feed.scrollLeft+feed.clientWidth], mid=c=>c.offsetLeft-feed.offsetLeft+c.offsetWidth/2, L=c=>c.offsetLeft-feed.offsetLeft
 const inView=c=>{ const [a,b]=view(), x=mid(c); return x>=a&&x<=b }
 function layout(){
-  R=+$('nrank').value; $('kmax').textContent=R; feed.replaceChildren(); $('labels').replaceChildren(); feed.style.gridTemplateRows=$('labels').style.gridTemplateRows=`repeat(${R},minmax(0,1fr))`
-  for(let r=R;r>0;r--){ el('div','strip',feed); const d=el('div','',$('labels'),r); if(r===R)el('small','',d,'best'); if(r===1)el('small','',d,'worst') } }
-function sizes(){ const h=feed.firstChild.clientHeight-6; feed.querySelectorAll('.card').forEach(c=>c.style.width=width(c.dataset.ar,h)) }
+  R=bank?bank.ranks.length:+$('nrank').value; $('kmax').textContent=R; feed.replaceChildren(); $('labels').replaceChildren(); feed.style.gridTemplateRows=$('labels').style.gridTemplateRows=`repeat(${R},minmax(0,1fr))`
+  for(let r=R;r>0;r--){ el('div','strip',feed); const d=el('div','',$('labels'),bank?R+1-r:r); if(bank)el('small','',d,bank.ranks[R-r]); else if(r===R)el('small','',d,'best'); if(r===1&&!bank)el('small','',d,'worst') } }
+function sizes(){ const h=feed.firstChild.clientHeight-6; feed.querySelectorAll('.card').forEach(c=>c.style.width=width(c.dataset.ar,h)); if(bank)sizeRef() }
 const width=(ar,h)=>Math.round(h*Math.max(.5,Math.min(2,ar)))+6+'px'
-function make(q,h){ const c=el('div','card'); c.dataset.k=q.id; c.dataset.ar=q.ar; c.title=q.path; c.style.width=width(q.ar,h); c.dwell=0; el('img','',c).draggable=false; return c }
+function make(q,h){ const c=el('div','card'); c.dataset.k=q.id; c.dataset.ar=q.ar; c.title=q.path; c.style.width=width(q.ar,h); c.dwell=0; el('img','',c).draggable=false; bar(c); return c }
+// strain: how much the rank of an image contradicts the decisions about other images. Calculated after a pause in the work
+let strain={}, barsAt=0, barsRun=false
+function bar(c){ c.querySelector('.bar')?.remove(); const q=strain[c.dataset.k]; if(!q)return; const [s,r]=q, b=el('div','bar',c), i=el('i','',b); i.style.height=Math.round(100*s)+'%'; i.style.background=`hsl(${Math.round(120*(1-Math.max(0,Math.min(1,(s-.2)/.5))))} 80% 50%)`; b.title=`Strain ${Math.round(100*s)} %, the model would give rank ${r}` }
+const bars=()=>feed.querySelectorAll('.card').forEach(bar)
+function barsSoon(wait=1500){ clearTimeout(barsAt); if(bank||!$('barB').checked)return; barsAt=setTimeout(async()=>{ if(barsRun)return barsSoon(500); barsRun=true; const q={...base(),nrank:R}, same=JSON.stringify(q)
+  try{ const d=await api('/api/strains',q); if($('barB').checked&&same===JSON.stringify({...base(),nrank:R})){ strain=d; bars() } } catch(e){ strain={}; bars(); msg('Strain: '+e.message) } finally{ barsRun=false } },wait) }
+
 // all images have their place from the beginning, so the scrollbar covers everything, but pictures are loaded only around the visible part
 let showing=0
 function show(){ showing=0; const [a,b]=view(), w=b-a, D=[...feed.querySelectorAll('.card')].map(c=>{ const x=L(c); return [c,Math.max(a-x-c.offsetWidth,x-b)] })   // first read all positions, then change; mixing them is very slow
@@ -107,15 +129,30 @@ function show(){ showing=0; const [a,b]=view(), w=b-a, D=[...feed.querySelectorA
 const showSoon=()=>{ showing=showing||setTimeout(show,80) }
 // after a decision the model is better: images to the right of the visible part are sorted again. Those on the left stay, otherwise the visible ones would jump; "Re-rank" sorts everything
 let ahead=0
-function refresh(wait=400){ clearTimeout(ahead); ahead=setTimeout(async()=>{ if(loading)return refresh(50); loading=true; const g=gen
-  try{ await queue; const far=c=>L(c)>view()[1]+40&&!c.classList.contains('moved'), all=[...feed.querySelectorAll('.card')], old=new Map(all.filter(far).map(c=>[c.dataset.k,c])), have=all.filter(c=>!old.has(c.dataset.k)).map(c=>c.dataset.k)
-    const d=await api('/api/feed',{...base(),nrank:R,have,need:Array(R).fill(1e9)}); if(g!==gen)return
+function refresh(wait=400){ if(paged()){ if(wait===0||!feed.querySelector('.card'))loadPage(); return }   // a page does not change while the user works on it
+  clearTimeout(ahead); ahead=setTimeout(async()=>{ if(loading||bank&&drag)return refresh(50); loading=true; const g=gen
+  try{ await queue; const q0=queue, far=c=>bank||L(c)>view()[1]+40&&!c.classList.contains('moved'), all=[...feed.querySelectorAll('.card')], old=new Map(all.filter(far).map(c=>[c.dataset.k,c])), have=all.filter(c=>!old.has(c.dataset.k)).map(c=>c.dataset.k)
+    const d=await api('/api/feed',{...base(),nrank:R,have,need:Array(R).fill(1e9)}); if(g!==gen||bank&&queue!==q0)return   // in the bank all images can move, so an answer older than the last action is not used
     const h=strip(1).clientHeight-6
     for(const [k,c] of old) if(!far(c)) old.set(k,null)   // it was scrolled into view, or moved, in the meantime: leave it where it is
-    d.rows.forEach((q,i)=>strip(i+1).append(...q.filter(x=>old.get(x.id)!==null).map(x=>{ const c=old.get(x.id)||make(x,h); old.delete(x.id); c.classList.toggle('user',x.user); return c }))); for(const c of old.values()) if(c)c.remove()
-    show(); stats(d.stats) }
+    d.rows.forEach((q,i)=>strip(i+1).append(...q.filter(x=>old.get(x.id)!==null).map(x=>{ const c=old.get(x.id)||make(x,h); old.delete(x.id); c.classList.toggle('user',x.user); if(bank){ c.classList.toggle('unusable',x.flag); c.classList.remove('moved') } return c }))); for(const c of old.values()) if(c)c.remove()
+    show(); if(bank)bankStats(d); else stats(d.stats) }
   catch(e){ fail(e) } finally{ loading=false } },wait) }
-function reload(){ gen++; select(null); layout(); feed.scrollLeft=0; refresh(0) }
+// pages: one screen of not decided images; or only chosen images: a page which was taken back, or suspicious ones
+let skip=[], only=null, hints=null
+const paged=()=>!bank&&($('pages').checked||only)
+async function loadPage(){ clearTimeout(ahead); if(loading){ ahead=setTimeout(loadPage,50); return } loading=true; const g=gen; document.body.classList.add('paged'); let again=false
+  try{ await queue; const h=strip(1).clientHeight-6, W=feed.clientWidth, n=Math.ceil(W/(h*.5)), d=await api('/api/feed',{...base(),nrank:R,have:only?[]:skip,need:Array(R).fill(only?1e9:n),page:true,only}); if(g!==gen)return; feed.querySelectorAll('.card').forEach(c=>c.remove())
+    d.rows.forEach((q,i)=>{ let w=0; for(const x of only?q.sort((a,b)=>only.indexOf(a.id)-only.indexOf(b.id)):q){ w+=parseFloat(width(x.ar,h))+4; if(w>W&&!only)break; const c=make(x,h); c.classList.toggle('user',x.user); if(hints&&hints[x.id])el('p','hint',c,`model: ${hints[x.id].expect} · strain ${Math.round(100*hints[x.id].strain)} %`); strip(i+1).append(c) } })
+    const k=feed.querySelectorAll('.card').length; if(!k&&skip.length){ skip=[]; again=true } else if(!k) msg(busy?'Waiting for more images…':'All images of this selection are done.')
+    show(); stats(d.stats); if(k&&!only) $('stats').prepend(el('b','',null,`${d.stats.n-d.stats.done}`),` to go, about ${Math.ceil((d.stats.n-d.stats.done)/k)} pages · `) }
+  catch(e){ fail(e) } finally{ loading=false } if(again)loadPage() }
+const closePage=()=>{ feed.querySelectorAll('.card').forEach(c=>{ c.done=true }); only=hints=null; document.body.classList.toggle('paged',$('pages').checked); reload() }
+function confirmPage(){ const C=[...feed.querySelectorAll('.card')]; if(loading||!C.length)return; const no=C.filter(c=>!c.dwell&&!inView(c)); if(no.length){ feed.scrollLeft=L(no[0])-20; return msg(`${no.length} image(s) were not visible yet. Look at them and press Enter again.`) }
+  send('/api/confirm',{...base(),nrank:R,imgs:Object.fromEntries(C.map(c=>[c.dataset.k,rankOf(c)])),check:!!hints}); msg('Confirmed. U takes it back.'); closePage() }
+function skipPage(){ if(loading)return; if(!only){ skip.push(...[...feed.querySelectorAll('.card')].map(c=>c.dataset.k)); flush(true) } msg(); closePage() }
+async function checkRanking(){ $('chkB').blur(); $('chkB').disabled=true; msg('Comparing your decisions with each other, it can take a minute…'); try{ flush(true); await queue; const d=await api('/api/strain',{...base(),nrank:R}); if(!d.length)msg('No contradictions were found.'); else{ hints=Object.fromEntries(d.map(q=>[q.id,q])); only=d.map(q=>q.id); reload(); msg(`${d.length} images which contradict your other decisions most. Move the wrong ones, then Enter.`) } }catch(e){ fail(e) } $('chkB').disabled=false }
+function reload(){ gen++; select(null); strain={}; layout(); feed.scrollLeft=0; refresh(0); barsSoon() }
 // images are processed in the background; new ones are mixed into the part of the feed which is not visible yet
 let busy=false, nready=-1
 function progress(p){ if(!p)return; busy=p.running; const t=$('load'); t.hidden=!busy&&!p.bad&&!p.error
@@ -128,6 +165,7 @@ function stats(s){ const pc=x=>Math.round(100*x)+'%', S=$('stats'); S.replaceChi
 // ---- images which were looked at and then scrolled away count as (weak) agreement with their rank
 const tick=setInterval(()=>{ if(!document.hidden&&$('big').hidden&&!document.querySelector('dialog[open]')) feed.querySelectorAll('.card').forEach(c=>{ if(c.dwell<1.2&&inView(c)&&($('peek').hidden||c===cur))c.dwell+=.3 }); flush(false) },300)
 function flush(all){
+  if(bank){ if(all)leave(); return }
   const [a,b]=view(), out=c=>!c.done&&c.dwell>=1.2&&!c.classList.contains('moved')&&(all||L(c)+c.offsetWidth<a||L(c)>b), imgs=[], ranks={}, pairs=new Map(), S=strips()
   S.forEach((s,i)=>[...s.children].filter(out).forEach(c=>{ imgs.push(c); ranks[c.dataset.k]=i+1
     for(const [n,up] of [[S[i+1],1],[S[i-1],0]]){ let q=null; if(n) for(const x of n.children) if(x.dwell>=1.2&&!x.classList.contains('moved')&&(!q||Math.abs(mid(x)-mid(c))<Math.abs(mid(q)-mid(c)))) q=x
@@ -135,23 +173,24 @@ function flush(all){
   if(imgs.length){ imgs.forEach(c=>c.done=true); send('/api/seen',{...base(),nrank:R,imgs:ranks,pairs:[...pairs.values()]}) } }
 
 // ---- decisions
-function select(c){ if(cur)cur.classList.remove('sel'); cur=c; if(c)c.classList.add('sel'); peek(c) }
+function select(c){ if(cur)cur.classList.remove('sel'); cur=c; if(c)c.classList.add('sel'); peek(c); if(bank)about(c) }
 // large preview of the image under the mouse. The mouse acts through it; it is on the other side of the screen, so a smaller one does not cover the image itself
 let npeek=0
 function peek(c){ const n=++npeek, P=$('peek'); if(!c||!$('hover').checked||drag||!$('big').hidden){ P.hidden=true; return }
-  setTimeout(()=>{ if(n!==npeek)return; const m=new Image(); m.onload=()=>{ if(n!==npeek)return; P.replaceChildren(m); P.style.justifyContent=mouse[0]<innerWidth/2?'flex-end':'flex-start'; P.hidden=false }; m.onerror=()=>{ if(n===npeek)P.hidden=true }; m.alt=''; m.src='/img/'+c.dataset.k+'?big=1' },120) }
+  setTimeout(()=>{ if(n!==npeek)return; const m=new Image(); m.onload=()=>{ if(n!==npeek)return; P.replaceChildren(...(bank?[refImg(),m]:[m])); P.style.justifyContent=mouse[0]<innerWidth/2?'flex-end':'flex-start'; P.hidden=false }; m.onerror=()=>{ if(n===npeek)P.hidden=true }; m.alt=''; m.src='/img/'+c.dataset.k+'?big=1' },120) }
 $('hover').checked=localStorage.imgrank_hover==='1'; $('hover').onchange=()=>{ localStorage.imgrank_hover=$('hover').checked?'1':'0'; $('hover').blur(); peek(cur) }
 feed.addEventListener('pointerleave',()=>peek(null))
 function put(c,r){ const x=mid(c), s=strip(r); let before=null; for(const q of s.children) if(mid(q)>x){ before=q; break } s.insertBefore(c,before) }
-function setRank(c,to){ const from=rankOf(c); to=Math.max(1,Math.min(R,to)); if(to===from)return; msg()
-  put(c,to); c.classList.add('moved'); const screen=strips().map(s=>[...s.children].filter(q=>q!==c&&inView(q)).map(q=>q.dataset.k))
-  send('/api/move',{...base(),img:c.dataset.k,frm:from,to,nrank:R,screen}); refresh() }
-function drop(c){ const k=c.dataset.k, t=sel[sel.length-1]; if(t===NOCAT)return msg('Select a tag from which the image should be removed.')
+function setRank(c,to,confirm){ const from=rankOf(c); to=Math.max(1,Math.min(R,to)); if(to===from&&!confirm)return; msg()
+  if(to!==from)put(c,to); c.classList.add('moved'); c.classList.remove('unusable'); const screen=strips().map(s=>[...s.children].filter(q=>q!==c&&(bank?!q.classList.contains('unusable'):inView(q))).map(q=>q.dataset.k))
+  send('/api/move',{...base(),img:c.dataset.k,frm:from,to,nrank:R,screen,...secs()}); refresh(); if(bank)about(c) }
+function drop(c){ if(bank){ c.classList.remove('moved'); c.classList.add('unusable'); send('/api/flag',{...base(),img:c.dataset.k,...secs()}); msg('Marked as unusable. A number puts it back, U undoes.'); return refresh() }
+  const k=c.dataset.k, t=sel[sel.length-1]; if(t===NOCAT)return msg('Select a tag from which the image should be removed.')
   if(cur===c)select(null); c.remove(); if(t) send('/api/untag',{img:k,tag:t}); else send('/api/hide',{img:k}); msg(t?`Not “${t}”. U brings it back.`:'Hidden. U brings it back.'); queue.then(loadTags); showSoon() }
-function undo(){ send('/api/undo',{crit:crit()}); queue=queue.then(e=>{ if(!e)return; const c=e.img&&card(e.img); if(e.type==='move'&&c&&e.of===R){ put(c,e.frm); c.classList.remove('moved','user'); select(c); msg('Move undone.'); refresh() } else { msg('Undone.'); loadTags(); reload() } }) }
+function undo(){ send('/api/undo',{crit:crit()}); queue=queue.then(e=>{ if(!e)return; if(bank){ msg('Undone.'); return e.sel[0]===sel[0]?refresh(0):openGroup(e.sel[0]) } if(e.type==='confirm'){ sel=e.sel; $('nrank').value=e.of; only=e.imgs; hints=null; msg('This page is open again.'); loadTags(); return reload() } const c=e.img&&card(e.img); if(e.type==='move'&&c&&e.of===R){ put(c,e.frm); c.classList.remove('moved','user'); select(c); msg('Move undone.'); refresh() } else { msg('Undone.'); loadTags(); reload() } }) }
 
 // ---- tags
-async function loadTags(){ try{ const d=await api('/api/tags',{sel}); tags=d.tags; catTxt=d.categories; drawTags(); { const d=await api('/api/saved',{crit:crit()}); saved=d.saved; tastes=d.tastes } if(tab==='saved')drawTags() }catch(e){ fail(e) } }
+async function loadTags(){ if(bank)return drawGroups(); try{ const d=await api('/api/tags',{sel}); tags=d.tags; catTxt=d.categories; drawTags(); { const d=await api('/api/saved',{crit:crit()}); saved=d.saved; tastes=d.tastes } if(tab==='saved')drawTags() }catch(e){ fail(e) } }
 function drawSaved(T,f){
   if(tastes.length) el('h4','',T,'imported tastes')
   const W=()=>tastes.reduce((s,q)=>s+q.weight,0), shares=[], show=()=>tastes.forEach((q,i)=>shares[i].textContent=q.weight?`${Math.round(100*q.weight/W())} %`:'not used')
@@ -177,11 +216,12 @@ $('browse').onclick=async()=>{ $('openE').textContent=''; $('browse').disabled=t
 $('openGo').onclick=()=>tryOpen($('path').value.trim()); $('path').onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); tryOpen($('path').value.trim()) } }
 $('updB').onclick=()=>openFolder(info.root).catch(fail)
 $('quitB').onclick=async()=>{ try{ await finish(); await api('/api/quit',{}); over('imgrank has ended and your ranking is saved. You can close this tab.') }catch(e){ fail(e) } }
-const restore=q=>{ select(null); send('/api/restore',{crit:crit(),name:q.name}); queue=queue.then(d=>{ if(!d)return; sel=d.sel; $('nrank').value=d.nrank; document.activeElement.blur(); reload(); loadTags(); msg(`“${q.name}” restored. U takes it back.`) }) }
+const restore=q=>{ only=hints=null; select(null); send('/api/restore',{crit:crit(),name:q.name}); queue=queue.then(d=>{ if(!d)return; sel=d.sel; $('nrank').value=d.nrank; document.activeElement.blur(); reload(); loadTags(); msg(`“${q.name}” restored. U takes it back.`) }) }
 async function saveDialog(){ document.activeElement.blur(); flush(true); try{ await queue; const d=await api('/api/placed',{...base(),nrank:R}); if(d.n<2) return msg('Nothing to save yet: move or look through some images first.')
   $('saveT').textContent=`${d.n} images which you moved or looked at, of ${d.total} in ${sel.join(' + ')||'all images'}.`+(d.n<d.total?' The rest is not included, because you have not seen it yet.':''); $('saveN').value=(saved.find(q=>q.of===R&&q.sel.join()===[...sel].sort().join())||{name:sel.join(' + ')||'all images'}).name; $('dlgS').returnValue=''; $('dlgS').showModal(); $('saveN').select() }catch(e){ fail(e) } }
 $('dlgS').onclose=()=>{ if($('dlgS').returnValue!=='ok')return; const name=$('saveN').value.trim(); send('/api/save',{...base(),nrank:R,name}); queue=queue.then(d=>{ if(!d)return; msg(`Saved “${name}”, ${d.n} images.`); loadTags(); refresh() }) }
 function drawTags(){
+  if(bank)return drawGroups()
   const f=$('find').value.trim().toLowerCase(), T=$('tags'), mine=tab==='mine', y=T.scrollTop; T.replaceChildren(); $('tabMine').setAttribute('aria-selected',mine); $('tabAuto').setAttribute('aria-selected',tab==='auto'); $('tabSaved').setAttribute('aria-selected',tab==='saved'); $('find').placeholder=tab==='saved'?'Filter saved':'Filter tags'
   if(tab==='saved') drawSaved(T,f)
   if(mine){ el('button','',T,'Edit list…').onclick=()=>{ $('cats').value=catTxt; $('dlg').showModal() }; if(!tags.some(q=>q.mine)) el('p','hint',T,'Empty so far. Write your list, or press ☆ next to a found tag.') }
@@ -192,7 +232,7 @@ function drawTags(){
   if(f&&search&&tab!=='saved'&&!tags.some(q=>q.tag.toLowerCase()===f)){ el('button','main',T,`Look for “${f}”`).onclick=()=>category(f,true).then(()=>{ $('find').value=''; tab='mine'; drawTags() }) }
   T.scrollTop=y; $('picked').replaceChildren(); for(const t of sel){ const b=el('button','',$('picked'),t+' ×'); b.title='Remove from selection'; b.onclick=()=>toggle(t) }
   const t=sel[sel.length-1]; $('xhelp').textContent=t&&t!==NOCAT?`not “${t}”`:'hide image' }
-function toggle(t){ sel=sel.includes(t)?sel.filter(x=>x!==t):[...sel,t]; document.activeElement.blur(); queue.then(loadTags); reload() }
+function toggle(t){ only=hints=null; skip=[]; document.body.classList.toggle('paged',$('pages').checked); sel=sel.includes(t)?sel.filter(x=>x!==t):[...sel,t]; document.activeElement.blur(); queue.then(loadTags); reload() }
 async function category(tag,on){ msg('Tagging images…'); try{ await api('/api/category',{tag,on}); msg(); if(!on&&(sel.includes(tag)||sel.includes(NOCAT))){ sel=[]; reload() } }catch(e){ fail(e) } await loadTags() }
 $('dlg').onclose=async()=>{ if($('dlg').returnValue!=='ok')return; msg('Tagging images…'); try{ await api('/api/categories',{text:$('cats').value}); msg(); sel=[]; reload() }catch(e){ fail(e) } loadTags() }
 for(const [id,t] of [['tabMine','mine'],['tabAuto','auto'],['tabSaved','saved']]) $(id).onclick=()=>{ tab=localStorage.imgrank_tab=t; $(id).blur(); drawTags() }
@@ -213,10 +253,11 @@ feed.addEventListener('wheel',e=>{ if(e.ctrlKey)return; e.preventDefault(); feed
 feed.addEventListener('scroll',()=>{ showSoon(); if(!drag){ const c=under(mouse[0],mouse[1]); if(c)select(c); else if(cur&&!inView(cur))select(null) } })
 addEventListener('resize',()=>{ if(feed.firstChild){ sizes(); showSoon() } })
 
-function enlarge(k){ $('big').hidden=!k; peek(k?null:cur); if(k) $('big').firstChild.src='/img/'+k+'?big=1'; else $('big').firstChild.removeAttribute('src') }
+function enlarge(k){ if(bank)return compare(k&&card(k)); $('big').hidden=!k; peek(k?null:cur); if(k) $('big').firstChild.src='/img/'+k+'?big=1'; else $('big').firstChild.removeAttribute('src') }
 $('big').onclick=()=>enlarge()
 addEventListener('keydown',e=>{
   if($('ended')||document.querySelector('dialog[open]')||e.ctrlKey||e.altKey||e.metaKey)return
+  if(bank&&bankKey(e))return
   if(!$('big').hidden){ if([' ','Escape','Enter'].includes(e.key)){ e.preventDefault(); enlarge() } return }
   if(e.target===$('find')){ if(e.key==='Escape'){ $('find').value=''; $('find').blur(); drawTags() } return }
   if(e.target.type==='range'||e.target.closest('select')||e.target.closest('button')&&(e.key==='Enter'||e.key===' '))return
@@ -227,6 +268,8 @@ addEventListener('keydown',e=>{
   else if(e.repeat||drag)return
   else if(k>='1'&&k<=String(R)){ if(cur)setRank(cur,+k) }
   else if(k===' '){ e.preventDefault(); if(cur)enlarge(cur.dataset.k) }
+  else if(k==='enter'&&paged()){ e.preventDefault(); confirmPage() }
+  else if(k==='n'&&paged()) skipPage()
   else if(k==='x'){ if(cur)drop(cur) }
   else if(k==='z') $('hover').click()
   else if(k==='u') undo() })
@@ -235,7 +278,50 @@ $('saveB').onclick=saveDialog
 const toStart=()=>{ feed.scrollLeft=0 }, toEnd=()=>{ feed.scrollLeft=feed.scrollWidth }; $('home').onclick=()=>{ $('home').blur(); toStart() }; $('last').onclick=()=>{ $('last').blur(); toEnd() }
 $('again').onclick=()=>{ flush(true); $('again').blur(); reload() }
 $('nrank').onchange=()=>{ localStorage.imgrank_ranks=$('nrank').value; $('nrank').blur(); reload() }
-$('crit').onchange=()=>{ $('crit').blur(); reload(); loadTags() }
+const drawCrits=(C,c)=>{ $('crit').replaceChildren(...C.map(c=>new Option(c)),new Option('+ new aspect…','\n')); $('crit').value=critNow=c }; let critNow=''
+$('crit').onchange=async()=>{ $('crit').blur(); let c=$('crit').value; $('crit').value=critNow; flush(true); await queue   // what was looked at belongs to the old aspect
+  if(c==='\n'){ const t=prompt('What do you want to rank separately? For example: composition, colors, texture, content'); if(!t||!t.trim())return; try{ c=(await api('/api/aspect',{name:t})).name; info.criteria.push(c); drawCrits(info.criteria,critNow) }catch(e){ return fail(e) } }
+  $('crit').value=critNow=localStorage.imgrank_crit=c; only=hints=null; skip=[]; document.body.classList.toggle('paged',$('pages').checked); reload(); loadTags() }
+$('barB').checked=localStorage.imgrank_bars==='1'; $('barB').onchange=()=>{ $('barB').blur(); localStorage.imgrank_bars=$('barB').checked?'1':'0'; strain={}; bars(); barsSoon(0) }
+
+// ---- reference mode (bank of AFM images): one reference and its candidates at a time, rows are absolute classes
+let mol=null, since=0, learned=false, aboutOn=false
+const secs=()=>bank?{seconds:(performance.now()-since)/1000}:{}, here=()=>bank.groups.find(q=>q.id===sel[0]), work=()=>bank.groups.filter(q=>!mol||q.molecule===mol), refImg=()=>{ const m=new Image(); m.src=here().ref; m.alt='reference'; return m }
+function sizeRef(){ const b=document.querySelector('.refc'), m=b.firstChild, h=strip(1).clientHeight; b.style.height=h+'px'; const w=()=>{ if(m.naturalWidth)b.style.width=width(m.naturalWidth/m.naturalHeight,h-6) }; m.onload=w; w() }   // the same size as a candidate
+function openGroup(id){ sel=[id]; sessionStorage.imgrank_group=id; since=performance.now(); reload(); document.querySelector('.refc img').src=here().ref; sizeRef(); $('refT').textContent=here().molecule+'\n'+id; drawGroups() }
+function go(d){ const G=work(), i=G.findIndex(q=>q.id===sel[0])+d; if(i<0||i>=G.length)return msg(d>0?'This is the last group.':'This is the first group.'); flush(true); msg(); openGroup(G[i].id) }
+// candidates which were looked at and left where the model put them. Before the first placement the model knows nothing, so it is not an agreement
+function leave(){ const C=learned?[...feed.querySelectorAll('.card')].filter(c=>c.dwell>=1.2&&!c.matches('.user,.moved,.unusable')):[]; if(C.length) send('/api/seen',{...base(),nrank:R,imgs:Object.fromEntries(C.map(c=>[c.dataset.k,rankOf(c)])),...secs()}); C.forEach(c=>c.dwell=0) }
+// the user agrees with all the images as they are on the screen. Those which were never visible must be shown first
+function confirmAll(){ const C=[...feed.querySelectorAll('.card')].filter(c=>!c.matches('.user,.moved,.unusable')), no=C.filter(c=>!c.dwell&&!inView(c)); if(loading||!feed.querySelector('.card'))return
+  if(no.length){ feed.scrollLeft=L(no[0])-20; return msg(`${no.length} image(s) were not visible yet. Look at them and press Enter again.`) }
+  if(C.length){ send('/api/confirm',{...base(),nrank:R,imgs:Object.fromEntries(C.map(c=>[c.dataset.k,rankOf(c)])),...secs()}); C.forEach(c=>c.classList.add('moved')) }
+  const G=work(), i=G.findIndex(q=>q.id===sel[0]); if(i+1<G.length){ openGroup(G[i+1].id); msg('Group confirmed. U takes it back.') } else { refresh(0); msg('Group confirmed. This was the last one.') } }
+function bankStats(d){ bank.groups=d.groups; learned=d.learned; const G=work(), q=here(), S=$('stats'); S.replaceChildren('group ',el('b','',null,G.findIndex(x=>x.id===q.id)+1),` of ${G.length}${mol?' of '+mol:''}, placed `,el('b','',null,q.placed),` of ${q.n}`); drawGroups() }
+function drawGroups(){ const f=$('find').value.trim().toLowerCase(), T=$('tags'), y=T.scrollTop, M=new Map(); $('find').placeholder='Filter molecules'; T.replaceChildren()
+  for(const q of bank.groups) if(q.id.toLowerCase().includes(f)||q.molecule.toLowerCase().includes(f)){ if(!M.has(q.molecule))M.set(q.molecule,[]); M.get(q.molecule).push(q) }
+  for(const [m,Q] of M){ const d=el('div','tag'+(m===mol?' on':''),T), b=el('button','t',d); b.title='Work only on groups of this molecule. Click again for all.'; el('span','',b,m); el('span','',b,`${Q.filter(q=>q.done).length}/${Q.length}`); b.style.fontWeight=600; const x=el('button','star',d,'⤓'); x.title='Export judgements of '+m; x.setAttribute('aria-label',x.title); x.onclick=()=>{ x.blur(); exportJ(m) }
+    b.onclick=()=>{ b.blur(); mol=mol===m?null:m; if(mol&&here().molecule!==mol){ flush(true); openGroup((work().find(q=>!q.done)||work()[0]).id) } else refresh(0) }
+    for(const q of Q){ const d=el('div','tag'+(q.id===sel[0]?' on':''),T), b=el('button','t',d); b.style.paddingLeft='16px'; b.title=q.id; const t=q.id.startsWith(m+'__')?q.id.slice(m.length+2):q.id; el('span','',b,t.length>19?'…'+t.slice(-17):t); el('span','',b,(q.done?'✓ ':'')+`${q.placed}/${q.n}`); b.onclick=()=>{ b.blur(); if(q.id!==sel[0]){ flush(true); openGroup(q.id) } } } }
+  T.scrollTop=y }
+function compare(c,blink){ const B=$('big'); B.hidden=!c; B.className='pair'+(blink?' blink':''); peek(c?null:cur); if(!c)return B.replaceChildren(el('img')); const A=refImg(), m=new Image(); m.src='/img/'+c.dataset.k; m.alt='candidate'; B.replaceChildren(...[[A,'reference'],[m,'candidate']].map(([x,t],i)=>{ const F=el('figure',i===0?'on':''); F.append(x); el('figcaption','',F,t); return F })) }
+function flip(){ const B=$('big'); if(B.hidden)return compare(cur,true); if(!B.classList.contains('blink'))return B.classList.add('blink'); for(const F of B.children)F.classList.toggle('on') }
+async function about(c){ const t=$('about'); t.textContent=''; if(!aboutOn||!c)return; if(!c.matches('.user,.moved,.unusable'))return t.textContent='Settings are shown after you place the image.'
+  try{ await queue; const d=await api('/api/about',{img:c.dataset.k}); if(cur===c)t.textContent=d.simulator+'\n'+Object.entries(d.params).map(([k,v])=>`${k} = ${v}`).join('\n') }catch(e){ fail(e) } }
+function bankKey(e){ const k=e.key.toLowerCase(), big=!$('big').hidden; if(e.target.closest('input,select,textarea')&&e.target.type!=='checkbox')return false
+  if(k==='tab'){ e.preventDefault(); if(!e.repeat&&(big||cur))flip(); return true }
+  if(k>='1'&&k<=String(R)){ if(!e.repeat&&!drag&&cur){ if(big)compare(null); setRank(cur,R+1-k,true) } return true }
+  if(big)return false
+  if(k==='enter'&&!e.target.closest('button')){ e.preventDefault(); if(!e.repeat&&!drag)confirmAll(); return true }
+  if(['n','pagedown','p','pageup'].includes(k)){ e.preventDefault(); if(!e.repeat&&!drag)go(k==='n'||k==='pagedown'?1:-1); return true }
+  if(k==='i'){ aboutOn=!aboutOn; about(cur); msg(aboutOn?'Settings of placed images are shown under the reference.':''); return true }
+  return false }
+$('okB').onclick=()=>{ $('okB').blur(); confirmAll() }; $('next').onclick=()=>{ $('next').blur(); go(1) }; $('prev').onclick=()=>{ $('prev').blur(); go(-1) }; $('expJ').onclick=()=>{ $('expJ').blur(); exportJ() }
+// also the images which were looked at in the open group are included
+async function exportJ(m){ flush(true); await queue; const a=el('a'); a.href='/judgements'+(m?'?molecule='+encodeURIComponent(m):''); a.download=''; a.click(); msg(`Judgements of ${m||'all molecules'} were exported to your downloads.`) }
+function startBank(b){ bank=b; document.body.classList.add('bank'); const s=sessionStorage.imgrank_group, q=b.groups.find(q=>q.id===s)||b.groups.find(q=>!q.done)||b.groups[0]; layout(); openGroup(q.id) }
+
+$('pages').checked=localStorage.imgrank_pages==='1'; $('pages').onchange=()=>{ localStorage.imgrank_pages=$('pages').checked?'1':'0'; $('pages').blur(); flush(true); skip=[]; closePage() }; $('okP').onclick=()=>{ $('okP').blur(); confirmPage() }; $('skipP').onclick=()=>{ $('skipP').blur(); skipPage() }; $('chkB').onclick=checkRanking
 if(localStorage.imgrank_ranks) $('nrank').value=localStorage.imgrank_ranks
-api('/api/info').then(d=>{ $('crit').replaceChildren(...d.criteria.map(c=>new Option(c))); $('critL').hidden=d.criteria.length<2; search=d.search; info=d; $('updB').hidden=!d.outdated||!d.can_open; $('root').disabled=!d.can_open; const P=d.root.split('/'), n=P[P.length-1]||d.root; $('root').textContent='📁 '+(P.length>3?'…/'+P.slice(-2).join('/'):d.root); $('root').title='Opened folder: '+d.root+(d.can_open?'\nClick to open another one':''); document.title=n+' – imgrank'; loadTags(); reload(); progress(d.load) }).catch(fail)
+api('/api/info').then(d=>{ search=d.search; info=d; $('critL').hidden=!!d.bank; drawCrits(d.criteria,d.criteria.includes(localStorage.imgrank_crit)?localStorage.imgrank_crit:d.criteria[0]); $('updB').hidden=!d.outdated||!d.can_open; $('root').disabled=!d.can_open; const P=d.root.split('/'), n=P[P.length-1]||d.root; $('root').textContent='📁 '+(P.length>3?'…/'+P.slice(-2).join('/'):d.root); $('root').title='Opened folder: '+d.root+(d.can_open?'\nClick to open another one':''); document.title=n+' – imgrank'; if(d.bank)startBank(d.bank); else{ loadTags(); reload() } progress(d.load) }).catch(fail)
 </script></body></html>

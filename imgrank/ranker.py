@@ -47,6 +47,8 @@ def aspect(path):
 def zscore(a): s = a.std(); return (a - a.mean())/s if s > 0 else np.zeros(len(a))
 
 class Ranker:
+    bank = None   # manifest in the reference mode, see bank.py
+
     def __init__(self, root, model='small', prior=None, features=None, seed=None, background=False):
         """With background=True returns at once and images are added in batches as they are processed; see self.load"""
         self.root = Path(root).resolve(); self.dir = self.root/'.imgrank'; self.lock = threading.RLock(); self.text_lock = threading.Lock(); self.rng = np.random.default_rng(seed)
@@ -66,10 +68,12 @@ class Ranker:
 
     # ---- images and vectors
 
+    def _paths(self): return sorted(self.root.rglob('*'))
+
     def _files(self):
         """[(relative path, size, mtime, id, aspect)]; id is None for files which are new or changed since the last time. Nothing is read yet, so this is fast"""
         f = self.dir/'index.json'; old = {v['path']: (k, v) for k, v in json.loads(f.read_text()).items()} if f.exists() else {}; L = []
-        for p in sorted(self.root.rglob('*')):
+        for p in self._paths():
             rel = p.relative_to(self.root)
             if p.suffix.lower() not in EXT or any(s.startswith('.') for s in rel.parts) or not p.is_file(): continue
             st = p.stat(); k, v = old.get(str(rel), (None, {})); same = v.get('size') == st.st_size and v.get('mtime') == st.st_mtime and 'ar' in v; L.append((str(rel), st.st_size, st.st_mtime, k if same else None, v.get('ar') if same else None))
@@ -219,7 +223,7 @@ class Ranker:
         e = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S'), id=uuid.uuid4().hex[:12], type=type, **e)
         with open(self.dir/'log.jsonl', 'a') as f: l = json.dumps(e, ensure_ascii=False); f.write(l + '\n'); f.flush(); os.fsync(f.fileno())
         self.events.append(json.loads(l)); self._replay()
-        if type in ('move', 'seen', 'stars', 'save', 'restore'): self.posts.pop(e['criterion'], None)
+        if type in ('move', 'seen', 'confirm', 'stars', 'save', 'restore'): self.posts.pop(e['criterion'], None)
         if type in ('undo', 'unsave'): self.posts = {}
         if type in ('tag', 'undo'): self._fix_tags()
 
@@ -238,6 +242,12 @@ class Ranker:
         self._known([*imgs, *(k for p in pairs for k in p)])
         with self.lock: self.log('seen', criterion=crit, imgs=list(imgs), ranks=list(imgs.values()), of=nrank, sel=sorted(sel), pairs=pairs)
 
+    def confirm(self, imgs, crit, sel, nrank, check=False):
+        """The user agrees with a whole page: images {id: rank}, including those moved on it. check: page of suspicious images, where the user insists on the ranks"""
+        self._known(imgs)
+        if not imgs or not all(r in range(1, nrank+1) for r in imgs.values()): raise ValueError("wrong rank")
+        with self.lock: self.log('confirm', criterion=crit, imgs=list(imgs), ranks=list(imgs.values()), of=nrank, sel=sorted(sel), check=bool(check))
+
     def untag(self, img, tag):
         self._known([img])
         if tag not in self.tags: raise ValueError(f"{tag} cannot be removed from an image")
@@ -250,7 +260,7 @@ class Ranker:
     def undo(self, crit):
         """Take back the last move, removed tag, hidden image, or saving/deleting/restoring of a ranking"""
         with self.lock:
-            es = [e for e in self.live if e['type'] in ('tag', 'hide') or e['type'] in ('move', 'save', 'unsave', 'restore') and e['criterion'] == crit]
+            es = [e for e in self.live if e['type'] in ('tag', 'hide') or e['type'] in ('move', 'confirm', 'save', 'unsave', 'restore') and e['criterion'] == crit]
             if not es: raise ValueError("nothing to undo")
             self.log('undo', act=es[-1]['id']); return es[-1]
 
@@ -260,9 +270,10 @@ class Ranker:
         """{image: rank} as the user left it in this selection: moves and restored/saved rankings in the order in which they happened; with seen=True also images which were looked at and not moved"""
         s = sorted(sel); D = {}; pos = {}
         for e in self.live:
-            if e.get('criterion') != crit or e['type'] not in ('move', 'seen', 'save', 'restore') or 'of' in e and (e['of'], e['sel']) != (nrank, s): continue
+            if e.get('criterion') != crit or e['type'] not in ('move', 'seen', 'confirm', 'save', 'restore') or 'of' in e and (e['of'], e['sel']) != (nrank, s): continue
             if e['type'] == 'move': pos.update({k: r for r, row in enumerate(e['screen'], 1) for k in row}); pos[e['img']] = D[e['img']] = e['to']
             elif e['type'] in ('save', 'restore'): D.update(e['ranks'])
+            elif e['type'] == 'confirm': D.update(zip(e['imgs'], e['ranks']))
             elif seen and 'ranks' in e: D.update(zip(e['imgs'], e['ranks']))
             elif seen:   # log of the first version did not contain ranks of seen images; take them from the screens at the time of moves, and from neighbours (better = worse + 1)
                 for _ in range(nrank):
@@ -396,6 +407,9 @@ class Ranker:
                     if r != e['to']: P += [(e['img'], k, min(1, 4/len(row))) if r < e['to'] else (k, e['img'], min(1, 4/len(row))) for k in row if last.get(k, -1) < i and k != e['img']]   # k moved later: its place in this screen is obsolete
             if e['type'] == 'seen': P += [(a, b, taste.W_AGREE) for a, b in e['pairs'] if a not in last and b not in last]
             if e['type'] == 'stars': stars.update(e['stars'])
+            if e['type'] == 'confirm':   # a page: all its images in different ranks are compared
+                D = {}; [D.setdefault(r, []).append(k) for k, r in zip(e['imgs'], e['ranks']) if last.get(k, -1) < i]
+                P += [(a, b, w) for r in D for q in D if r > q for w in [min(1, 8/(len(D[r]) + len(D[q])))] for a in D[r] for b in D[q]]
         for D, w, n in [(stars, 0.3, 8), *((e['ranks'], 1.0, 12) for e in self.saved(crit).values())]:
             rng = np.random.default_rng(0); ks = [k for k in D if k in self.row]
             for a in ks: P += [(a, b, w) if D[a] > D[b] else (b, a, w) for b in rng.choice(ks, min(n, len(ks)), replace=False).tolist() if D[a] != D[b]]   # few random partners are enough
@@ -419,22 +433,60 @@ class Ranker:
         return self.posts[crit]
 
     def ranks(self, sel, crit, nrank):
-        """(indexes of selected images, rank 1..nrank of each, which of them were placed by the user). Ranks are equal parts of the selection, except for images which the user moved, or saved, in the same selection"""
-        ix = np.flatnonzero(self.select(sel)); m = self.predict(crit)[0][ix]; r = np.empty(len(ix), int); r[np.argsort(m, kind='stable')] = np.arange(len(ix))*nrank//max(1, len(ix)) + 1
-        pin = self.placed(sel, crit, nrank, False)
+        """(indexes of selected images, rank 1..nrank of each, which of them were placed by the user). Boundaries of ranks follow the decisions of the user in the same selection, see taste.cuts(); images which the user moved, confirmed or saved there keep their rank"""
+        ix = np.flatnonzero(self.select(sel)); f = self.predict(crit)[0]; m = f[ix]; pin = self.placed(sel, crit, nrank, False)
+        r = np.searchsorted(taste.cuts(m, f[[self.row[k] for k in pin]], np.array(list(pin.values()), int), nrank), m) + 1 if len(ix) else np.zeros(0, int)
         user = np.array([self.ids[i] in pin for i in ix], bool); r[user] = [pin[self.ids[i]] for i in ix[user]]
         return ix, r, user
 
-    def feed(self, sel, crit, nrank, have, need):
-        """Next need[r] images of each rank r+1 which are not in `have`. Not yet judged ones first, preferably those about which the model is uncertain"""
+    def aspects(self, names=()):
+        """Things which are ranked independently in this folder: `names` + those added on the page + those used in the log"""
+        f = self.dir/'aspects.txt'; return list(dict.fromkeys([*names, *(f.read_text().splitlines() if f.exists() else []), *(e['criterion'] for e in self.live if e.get('criterion'))]))
+
+    def add_aspect(self, name, known):
+        name = ' '.join(name.split())
+        if not name or len(name) > 40: raise ValueError("the name of an aspect must have 1 to 40 characters")
+        if self._file_name(name).lower() in [self._file_name(c).lower() for c in known]: raise ValueError(f"aspect '{name}' already exists")
+        with self.lock, open(self.dir/'aspects.txt', 'a') as f: f.write(name + '\n')
+        return name
+
+    def strains(self, sel, crit, nrank, nfold=5):
+        """{image: (strain, rank by the model)} of images placed or confirmed in this selection. The score of each is predicted from decisions about other images only; strain = expected share of its comparisons which are then the other way round"""
+        with self.lock:
+            P = self.pairs(crit); X, z = self.items(crit); D = self.placed(sel, crit, nrank, False); row = dict(self.row); ids = list(self.ids); ix = np.flatnonzero(self.select(sel))
+        if not P: raise ValueError("nothing was judged yet")
+        i, j = np.array([(row[a], row[b]) for a, b, _ in P]).T; w = np.array([c for *_, c in P]); J = np.unique(np.concatenate([i, j]))
+        if len(J) < 30 or len(D) < 10: raise ValueError("judge more images first, there is nothing to compare with")
+        kd = np.array([row[k] for k in D]); rd = np.array(list(D.values())); fold = np.full(len(ids), -1); fold[J] = np.random.default_rng(0).permutation(len(J)) % nfold; bad = np.zeros(len(ids)); tot = np.zeros(len(ids)); expect = np.zeros(len(ids), int)
+        for q in range(nfold):
+            s = (fold[i] != q) & (fold[j] != q); u, v = np.unique(np.concatenate([i[s], j[s]]), return_inverse=True)
+            m, _ = taste.predict(taste.fit((X[u], z[u]), v[:s.sum()], v[s.sum():], w[s], tol=1e-3), (X, z), np.full(len(ids), -1), std=False); p = w/(1 + np.exp(m[i] - m[j]))
+            for a in (i, j): c = (fold[a] == q); bad += np.bincount(a[c], p[c], len(ids)); tot += np.bincount(a[c], w[c], len(ids))
+            c = np.flatnonzero(fold == q); o = fold[kd] != q; expect[c] = np.searchsorted(taste.cuts(m[ix], m[kd[o]], rd[o], nrank), m[c]) + 1
+        return {k: (float(bad[row[k]]/tot[row[k]]), int(expect[row[k]])) for k in D if tot[row[k]] > 0}
+
+    def strain(self, sel, crit, nrank, top=24):
+        """The images which contradict the rest of the ranking most: [(image, strain, rank by the model)], without those on which the user has already insisted"""
+        with self.lock:
+            D = self.placed(sel, crit, nrank, False); t = {}
+            for e in self.live:
+                if e.get('criterion') == crit and e['type'] == 'move': t[e['img']] = False
+                if e.get('criterion') == crit and e['type'] == 'confirm' and e.get('check'): t.update(dict.fromkeys(e['imgs'], True))
+        return sorted([(k, s, r) for k, (s, r) in self.strains(sel, crit, nrank).items() if s > .5 and r != D.get(k) and not t.get(k)], key=lambda q: -q[1])[:top]
+
+    def feed(self, sel, crit, nrank, have, need, page=False, only=None):
+        """Next need[r] images of each rank r+1 which are not in `have`. Not yet judged ones first, preferably those about which the model is uncertain.
+        page: only images which were not placed or confirmed in this selection yet. only: just these images"""
         with self.lock:
             ix, r, user = self.ranks(sel, crit, nrank); have = set(have); std = self.predict(crit)[1][ix]; judged = self.judged(crit)
             old = np.array([self.ids[i] in judged for i in ix], bool); pri = np.argsort(np.argsort(std))/max(1, len(ix)) + self.rng.random(len(ix)); rows = []; left = []
-            new = np.array([self.ids[i] not in have for i in ix], bool)
+            new = np.array([self.ids[i] not in have for i in ix], bool); done = self.placed(sel, crit, nrank, False); ndone = len(done)
+            if only is not None: o = set(only); new &= np.array([self.ids[i] in o for i in ix], bool)
+            elif page: new &= ~user
             for q in range(1, nrank+1):
                 c = np.flatnonzero((r == q) & new); c = c[np.lexsort((-pri[c], old[c]))]; left.append(max(0, len(c) - need[q-1]))
                 rows.append([dict(id=self.ids[ix[k]], ar=self.index[self.ids[ix[k]]]['ar'], user=bool(user[k]), path=self.index[self.ids[ix[k]]]['path']) for k in c[:need[q-1]]])
-            return dict(rows=rows, left=left, stats=dict(n=len(ix), judged=int(old.sum()), **self.progress(crit)))
+            return dict(rows=rows, left=left, stats=dict(n=len(ix), judged=int(old.sum()), done=ndone, **self.progress(crit)))
 
     # ---- results
 
@@ -444,20 +496,30 @@ class Ranker:
         for e in self.live:
             if e.get('criterion') == crit:
                 if e['type'] == 'move': J.setdefault(e['img'], True)
-                if e['type'] == 'seen': [J.setdefault(k, False) for k in e['imgs']]
+                if e['type'] in ('seen', 'confirm'): [J.setdefault(k, False) for k in e['imgs']]
         return J
 
     def progress(self, crit):
         """Share of corrected images among the first and the last N_LAST judged ones; it should decrease as the model learns"""
         J = list(self.judged(crit).values()); return dict(n_last=min(len(J), N_LAST), corrected=float(np.mean(J[-N_LAST:])) if J else None, corrected_first=float(np.mean(J[:N_LAST])) if len(J) >= 2*N_LAST else None)
 
+    def decisions(self, crit):
+        """{image: (rank, number of ranks, kind)} = last decision; kind: moved by the user, confirmed with a page, or only seen and left"""
+        D = {}
+        for e in self.live:
+            if e.get('criterion') != crit: continue
+            if e['type'] == 'move': D[e['img']] = (e['to'], e['of'], 'moved')
+            if e['type'] == 'confirm': D.update({k: (r, e['of'], 'moved' if D.get(k) == (r, e['of'], 'moved') else 'confirmed') for k, r in zip(e['imgs'], e['ranks'])})
+            if e['type'] == 'seen' and 'ranks' in e: [D.setdefault(k, (r, e['of'], 'seen')) for k, r in zip(e['imgs'], e['ranks'])]
+        return D
+
     def export(self, file, crits, sel=()):
-        """Ranking within the selection. user_rank = last placement by the user, e.g. 4/5"""
+        """Ranking within the selection. user_rank = last rank given or confirmed by the user, e.g. 4/5; kind see decisions()"""
         with self.lock, open(file, 'w', newline='') as f:
-            w = csv.writer(f); w.writerow(['criterion', 'path', 'score', 'std', 'percentile', 'user_rank', 'judged', 'tags']); ix = np.flatnonzero(self.select(sel))
+            w = csv.writer(f); w.writerow(['criterion', 'path', 'score', 'std', 'percentile', 'user_rank', 'judged', 'tags', 'kind']); ix = np.flatnonzero(self.select(sel))
             for c in crits:
-                m, s = self.predict(c); J = self.judged(c); U = {e['img']: f"{e['to']}/{e['of']}" for e in self.live if e['type'] == 'move' and e['criterion'] == c}
-                for q, i in enumerate(ix[np.argsort(-m[ix])]): k = self.ids[i]; w.writerow([c, self.index[k]['path'], round(float(m[i]), 3), round(float(s[i]), 3), round(100*(1 - q/max(1, len(ix)-1)), 1), U.get(k, ''), int(k in J), '; '.join(t for t in self.has if self.has[t][i])])
+                m, s = self.predict(c); J = self.judged(c); K = self.decisions(c); U = {k: f'{r}/{n}' for k, (r, n, q) in K.items() if q != 'seen'}
+                for q, i in enumerate(ix[np.argsort(-m[ix])]): k = self.ids[i]; w.writerow([c, self.index[k]['path'], round(float(m[i]), 3), round(float(s[i]), 3), round(100*(1 - q/max(1, len(ix)-1)), 1), U.get(k, ''), int(k in J), '; '.join(t for t in self.has if self.has[t][i]), K[k][2] if k in K else ''])
 
     def import_stars(self, file, crit):
         """Star ratings from .csv (path,stars) or .json ({path: stars}). Paths relative to root, or absolute. Returns (number of images, Spearman correlation of the stars with the first guess)"""

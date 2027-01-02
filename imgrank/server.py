@@ -50,7 +50,7 @@ def make_server(R, crits, port, can_open=False):
         if size == 512: t = thumbs/f'{k}.{id(b)}.tmp'; t.write_bytes(b); t.replace(f)
         return b
 
-    def info(): return dict(root=str(R.root), criteria=crits, search=bool(R.model), load=R.load, started=repr(started), can_open=can_open, outdated=any(f.stat().st_mtime > started for f in HTML.parent.iterdir() if f.suffix in ('.py', '.html')))
+    def info(): return dict(root=str(R.root), criteria=crits, search=bool(R.model), load=R.load, started=repr(started), can_open=can_open, bank=R.bank and R.info(), outdated=any(f.stat().st_mtime > started for f in HTML.parent.iterdir() if f.suffix in ('.py', '.html')))
 
     def end(folder): S.next = folder; threading.Timer(0.2, S.shutdown).start(); return {}   # the answer is sent first
 
@@ -58,6 +58,9 @@ def make_server(R, crits, port, can_open=False):
         if q.get('crit', crits[0]) not in crits: raise ValueError(f"unknown criterion: {q['crit']}")
         for t in q.get('sel', ()):
             if t not in R.has: raise ValueError(f"unknown tag: {t}")
+        if R.bank:
+            r = R.api(path, q)
+            if r is not None: return r
         if path == '/api/quit': return end(None)
         if path in ('/api/open', '/api/browse', '/api/folders') and not can_open: raise ValueError("this imgrank cannot change the folder")
         if path == '/api/folders': return [p for p in recent() if p != str(R.root)]
@@ -68,9 +71,13 @@ def make_server(R, crits, port, can_open=False):
         if path == '/api/tags': return R.tag_list(q['sel'])
         if path == '/api/feed':
             if not 2 <= q['nrank'] <= 7 or len(q['need']) != q['nrank']: raise ValueError("wrong number of ranks")
-            return R.feed(q['sel'], q['crit'], q['nrank'], q['have'], q['need'])
+            return R.feed(q['sel'], q['crit'], q['nrank'], q['have'], q['need'], q.get('page', False), q.get('only'))
         if path == '/api/move':  R.move(q['img'], q['frm'], q['to'], q['nrank'], q['sel'], q['crit'], q['screen']); return {}
         if path == '/api/seen':  R.seen(q['imgs'], q['pairs'], q['crit'], q['sel'], q['nrank']); return {}
+        if path == '/api/confirm': R.confirm(q['imgs'], q['crit'], q['sel'], q['nrank'], q.get('check')); return {}
+        if path == '/api/strains': return R.strains(q['sel'], q['crit'], q['nrank'])
+        if path == '/api/aspect':  crits.append(R.add_aspect(q['name'], crits)); return dict(name=crits[-1])
+        if path == '/api/strain':  return [dict(id=k, strain=s, expect=r) for k, s, r in R.strain(q['sel'], q['crit'], q['nrank'])]
         if path == '/api/untag': R.untag(q['img'], q['tag']); return {}
         if path == '/api/hide':  R.hide(q['img']); return {}
         if path == '/api/saved':   return dict(saved=R.saved_list(q['crit']), tastes=[dict(name=k, n=t['n'], weight=t['weight']) for k, t in R.tastes.get(R._file_name(q['crit']), {}).items()])
@@ -112,11 +119,14 @@ def make_server(R, crits, port, can_open=False):
             u = urlparse(self.path); q = {k: v[0] for k, v in parse_qs(u.query).items()}
             if u.path == '/':              return self.send(200, html, 'text/html; charset=utf-8')
             if u.path.startswith('/img/') and u.path[5:] not in R.index: return self.send(404, dict(error='unknown image'))   # e.g. from an old tab
+            if R.bank and u.path.startswith('/ref/'): return self.send(200, R.reference(u.path[5:]), 'image/png', 'max-age=31536000, immutable')
+            if R.bank and u.path.startswith('/img/'): return self.send(200, (R.root/R.index[u.path[5:]]['path']).read_bytes(), 'image/png', 'max-age=31536000, immutable')   # original pixels
+            if R.bank and u.path == '/judgements': return self.send(200, json.dumps(R.judgements(q.get('molecule')), indent=1).encode(), 'application/octet-stream', file=f"judgements{'_' + q['molecule'] if 'molecule' in q else ''}_{time.strftime('%Y-%m-%d_%H%M')}.json")
             if u.path.startswith('/img/'): return self.send(200, jpeg(u.path[5:], 2560 if 'big' in q else 512), 'image/jpeg', 'max-age=31536000, immutable')
             if u.path == '/api/info':      return info()
             if u.path == '/taste':
                 if q['crit'] not in crits: raise ValueError(f"unknown criterion: {q['crit']}")
-                return self.send(200, R.export_taste(q['crit']), 'application/octet-stream', file=f"taste_{R.root.name}_{time.strftime('%Y-%m-%d')}.npz")
+                return self.send(200, R.export_taste(q['crit']), 'application/octet-stream', file=f"{R._file_name(q['crit'])}_{R.root.name}_{time.strftime('%Y-%m-%d')}.npz")
             self.send(404, dict(error='not found'))
 
         def do_POST(self):

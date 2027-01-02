@@ -222,6 +222,7 @@ See **[README.md](imgrank/README.md)** for usage. Standalone: `python3 -m imgran
 | `taste.py` | Gaussian process on pairwise comparisons (general taste + local corrections + first guess), Laplace approximation, uncertainty |
 | `features.py` | Images → SigLIP2 vectors (small or big model, float32, fits 4 GB GPU), first guess of quality (words or SILVA), text search, 16-bit images |
 | `ranker.py` | `Ranker`: image index by content hash, append-only `log.jsonl`, multiple tags per image (dictionary `tags.txt`, folders, user's categories), feed of images per rank, processing of new images in background, saved rankings, export/import of the learned taste, stars import, CSV export |
+| `bank.py` | `Bank(Ranker)`: reference mode for AFM images, contracts `afm_rank_bank/1` and `afm_rank_judgements/1` with invPPAFM |
 | `launch.sh` | Start from a desktop launcher: folder dialog, free port, opens the browser |
 | `server.py`, `index.html` | Local JSON API (stdlib `http.server`) and the page: rows = ranks, endless horizontal feed |
 
@@ -283,7 +284,7 @@ Experimental scripts — run them to verify functionality. Full output must be v
 | `test_cpp_type_analyzer.py` | C++ tree-sitter analyzer — scope/class/call extraction |
 | `test_python_type_analyzer.py` | Python tree-sitter analyzer — imports, classes, calls |
 | `test_dependency_graph*.py` | Dependency graph builders (ctags + tree-sitter variants) |
-| `test_imgrank.py`, `test_imgrank_ui.py`, `test_imgrank_models.py` | Image ranking: math + simulated user, page in headless Chrome, real SigLIP2/SILVA |
+| `test_imgrank.py`, `test_imgrank_ui.py`, `test_imgrank_models.py`, `test_imgrank_bank.py` | Image ranking: math + simulated user, page in headless Chrome, real SigLIP2/SILVA |
 | `test_ctags.py` | ctags JSON processing — file/class grouping |
 | `test_tree_sitter.py` | Tree-sitter parser setup and node traversal |
 | `test_documenter*.py` | Code documentation generation (Doxygen + Markdown) |

@@ -155,4 +155,4 @@ From this moment the two collections are independent.
 
 - *You corrected x % of the last n* in the header should decrease when you go through **new** images. This is the number to watch.
 - *Model agrees x %* at a saved ranking tells only that the model can reproduce what it was fitted to. A high number (99 % in the example) does not prove that it will rank new images well.
-- With few images the ranks are relative: rank 4 is the best quarter of the current selection, not an absolute quality.
+- With few images the ranks are relative: rank 4 is the best part of the current selection (about 10 % until you decide otherwise), not an absolute quality.

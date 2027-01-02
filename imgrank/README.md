@@ -50,10 +50,30 @@ Needs `torch transformers safetensors sentencepiece scipy numpy Pillow` (tests a
 
 - Your move is a decision against all images visible at that moment: better than those in the lower rows, worse than those in the upper rows.
 - Images which you looked at (over 1 s) and scrolled past without moving count as weak agreement (0.2 of a decision).
-- Ranks are equal parts of the current selection. An image which you placed stays where you put it (blue dot) as long as you use the same tags and number of ranks; elsewhere the model decides, using what it learned.
+- Ranks need not be equally large. At the beginning few images are the best, few the worst and most are average (4 ranks: 10, 40, 40, 10 %; `SHARES` in `taste.py`); then the boundaries move to where you put the images, separately for each selection of tags and number of ranks. An image which you placed stays where you put it (blue dot) as long as you use the same tags and number of ranks; elsewhere the model decides, using what it learned.
 - *You corrected x %* should decrease as the model learns. It is a flattering measure, because you see the model's opinion before you decide.
 
 Click the folder name in the upper left corner to open another folder; *Quit* ends the program.
+
+## Pages, for large collections
+
+Check *Pages* in the header. You get one screen of images which you have not decided yet, sorted to ranks by the model. Move only the wrong ones and press `Enter` (*Page is right, next*): the whole page is saved as your decision and put aside. `N` skips a page (it comes again later), `U` takes the last page back. Nothing is sorted again while you work on a page. Progress is kept for each selection of tags and number of ranks; images which you moved or saved before count as done.
+
+The export has a column `kind`: `moved` (by you), `confirmed` (with a page), `seen` (only looked at), or empty.
+
+## Check my ranking (strain)
+
+Finds up to 24 images whose rank contradicts your other decisions most. The score of each is predicted from your decisions about *other* images; strain = the expected share of its comparisons which then come out the other way round. Move the wrong ones and press `Enter`; those which you leave are not offered again. A large strain is not always a mistake: the image may be liked for a reason which the vectors do not contain. In a simulation with 4 % of wrong decisions, 15-23 of the first 24 were really wrong (800-6000 judged images, random choice gives 1); with about 230 judged images only about 3 of the first 10 are (random choice gives 0.4).
+
+The checkbox *Strain* shows a bar on the left side of each decided image: the higher and more red, the more its rank contradicts the others. It is calculated again 1.5 s after the last action (up to about 10 s with 12000 images) and needs at least 30 judged images.
+
+## Several aspects, and quality independent of the subject
+
+*Rank by → + new aspect…* adds an independent ranking of the same images, e.g. `content`, `texture`, `colors`, `composition`. Each aspect has its own model, pages, saved rankings and exported taste; they are kept in `.imgrank/aspects.txt`. `--export` writes all aspects.
+
+Selecting a tag does not switch the model: there is one model for each aspect. A tag only chooses which images are compared, and the boundaries between ranks are learned for that selection (4 of 4 = what you call the best among dragons). So when you rank inside one tag at a time, dragons are never compared with princesses, and what is learned is quality, not your preference of the subject. When you rank without a tag, the preference of the subject is learned too.
+
+What the model can learn is limited by what its vectors contain. Measured on 908 drawings with the small SigLIP2, rank correlation of simple measurable quantities with their prediction: colorfulness 0.88, warm/cold 0.82, fine texture 0.72, contrast 0.61, composition (spread of detail 0.54, its height in the image 0.44, symmetry 0.31). So expect good results for colors, usable for texture, weak for composition.
 
 ## Tags
 
@@ -85,7 +105,7 @@ Or *Export taste* / *Import taste…* in the header of the page; several importe
 ## Results
 
 ```bash
-python3 -m imgrank ~/Pictures/refs --export dragons.csv --tag dragon     # criterion, path, score, std, percentile, user_rank, judged, tags
+python3 -m imgrank ~/Pictures/refs --export dragons.csv --tag dragon     # criterion, path, score, std, percentile, user_rank, judged, tags, kind
 ```
 
 For good/bad examples for training take e.g. percentile above 75 and below 25.
@@ -109,6 +129,30 @@ python3 -m imgrank afm_images --criteria realistic,correct --features vec.npz
 - Without your own network use `--prior none`: the general first guess means nothing for AFM.
 - 16-bit and float images are stretched from min to max.
 
+## Reference mode: similarity of simulated AFM images to a measured one
+
+If the folder holds `manifest.json` with `"contract": "afm_rank_bank/1"` (made by invPPAFM), imgrank starts in this mode; nothing has to be switched on. All other folders work as a gallery.
+
+```bash
+python3 -m imgrank afm_rank_bank_v1
+python3 -m imgrank afm_rank_bank_v1 --export-judgements judgements.json
+python3 -m imgrank afm_rank_bank_v1 --import-judgements judgements.json     # continue work started in rank_app.py, then open the page
+python3 -m imgrank afm_rank_bank_v1 --confirm-seen      # count everything you have seen so far as your decisions, then open the page
+```
+
+- One **group** at a time: the reference is fixed on the left, its candidates are in the rows. `N` / `P` go to the next / previous group. The left panel lists molecules and their groups; click a molecule to work only on its groups.
+- Rows are **absolute classes**: 1 = exceptionally similar (top) to 5 = exceptionally bad. A class can stay empty.
+- `1`...`5` put the image under the mouse to a class. The key of the row where it already is confirms it. Arrows and dragging work too, `X` = unusable, `U` = undo.
+- `Space` shows the reference and the candidate side by side, `Tab` blinks them in place.
+- Images with a blue dot were placed by you and stay. The others are put by the model, which learns also from the previous groups, and they can move after each decision.
+- `Enter` (*All right, next*) = everything in this group is where it belongs. All images count as your decisions, there is no need to touch those which the model put right. Images which were not visible yet are shown first.
+- Without `Enter`, images which you looked at (over 1 s) and left are written as `seen` when you go to another group, except before your very first placement, when the model knows nothing.
+- Scores, simulator and settings are not shown. `I` shows simulator and settings of images which you have already placed.
+
+Judgements (contract `afm_rank_judgements/1`) are rewritten after every action to `<bank>/.imgrank/judgements.json`, also available by *Export judgements*; `⤓` next to a molecule exports only that one (`--export-judgements FILE --tag MOLECULE`). `kind` tells what you decided: `placed` = you put it there or confirmed the group by `Enter`, `seen` = the model put it there and you looked at it and left it. Images which you did not look at are not in the file. The history is in `log.jsonl`: back up this file. There the ranks are stored as in the gallery, 5 = best; in `judgements.json` 1 = best.
+
+The vectors are those from `features.npz` of the bank, not SigLIP2. `--export-taste model.npz` writes the learned model as a formula on them, with thresholds of the classes (`bias`, `thresholds`) and scores of all candidates.
+
 ## How it works
 
 | File | Role |
@@ -116,8 +160,9 @@ python3 -m imgrank afm_images --criteria realistic,correct --features vec.npz
 | `taste.py` | the model: Gaussian process on comparisons. General taste + corrections valid only for similar images + weight of the first guess |
 | `features.py` | SigLIP2 vectors and text search, [SILVA](https://github.com/Jannchie/silva) score |
 | `ranker.py` | collection, tags, log, feed (not judged and uncertain images first), export |
+| `bank.py` | reference mode: contract, judgements, comparisons inside groups, absolute classes |
 | `server.py`, `index.html` | local web page; accessible only from this computer |
 
 Everything is saved in `<root>/.imgrank/`, your images are never changed. `log.jsonl` contains all your decisions as plain text; **back up this file**, the rest can be computed again (except `categories.txt` with your categories). Every opened folder is a separate collection with its own ranking and its own learned taste, unless you import one. Images are identified by content, so you can rename and move them.
 
-Tests: `python3 -m pytest tests/test_imgrank.py -s` (math, simulated user), `tests/test_imgrank_ui.py` (page in Chrome), `tests/test_imgrank_models.py` (real networks).
+Tests: `python3 -m pytest tests/test_imgrank.py -s` (math, simulated user), `tests/test_imgrank_ui.py` (page in Chrome), `tests/test_imgrank_bank.py` (reference mode), `tests/test_imgrank_models.py` (real networks).

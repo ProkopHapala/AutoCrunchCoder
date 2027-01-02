@@ -105,10 +105,12 @@ Status legend: **[x]** implemented & tested · **[~]** partially implemented / W
 *See [imgrank/README.md](imgrank/README.md)*
 
 - [x] Rows = ranks with endless feed, moving images up/down on a local web page (`imgrank/`)
+- [~] Pages confirmed by one key, check of contradictory decisions (strain, bars on images), aspects added on the page, faster model for >500 judged images
 - [x] First guess by SigLIP2 (words or SILVA)
 - [x] Ranking while the remaining images are processed in the background
 - [x] Saved rankings: kept after re-ranking, the model is fitted to them, can be restored
 - [~] Export/import of the learned taste to other folders (small file without images), weighted mixture of several
+- [~] Reference mode: similarity of simulated AFM images to a measured one, in absolute classes (contract with invPPAFM); tested only on a generated bank
 - [~] Desktop launcher, opening of another folder and quit from the page
 - [x] Several tags per image: found automatically, and user's own categories
 - [ ] Adding a tag to a batch of selected images

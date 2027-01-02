@@ -1,7 +1,7 @@
 """imgrank page in a real (headless) Chrome: mouse, keyboard, tags, undo, security. Run: python3 -m pytest tests/test_imgrank_ui.py -s"""
 import json, sys, threading, time, urllib.error, urllib.request
 from pathlib import Path
-import pytest
+import numpy as np, pytest
 sys.path[:0] = [str(Path(__file__).parents[1]), str(Path(__file__).parent)]
 from test_imgrank import collection
 from imgrank.ranker import NOCAT, Ranker
@@ -21,6 +21,7 @@ def rows(g): return g.evaluate("()=>strips().map(s=>[...s.children].map(c=>c.dat
 def center(g, k): b = g.locator(f'[data-k="{k}"]').bounding_box(); return b['x'] + b['width']/2, b['y'] + b['height']/2
 def rank(g, k): return next(i + 1 for i, r in enumerate(rows(g)) if k in r)
 def visible(g): return g.evaluate("()=>strips().map(s=>[...s.children].filter(inView).map(c=>c.dataset.k))")
+def shot(name): return Path(__import__('tempfile').gettempdir())/f'imgrank_{name}.png'
 def moves(R): return [e for e in R.live if e['type'] == 'move']
 
 def test_move_undo(site):
@@ -71,6 +72,32 @@ def test_export_import_taste(site, tmp_path_factory):
     assert R.root.name in g.inner_text('#root') and g.title().startswith(R.root.name) and str(R.root) in g.get_attribute('#root', 'title')   # which folder is opened
     g.locator('#tags .mix input').fill('0.4'); g.wait_for_timeout(200); idle(g); assert next(iter(R.tastes['taste'].values()))['weight'] == .4 and g.inner_text('#tags .mix span') == '100 %'
     g.on('dialog', lambda q: q.accept()); g.locator('#tags .star').first.click(); idle(g); g.wait_for_timeout(300); assert not R.tastes['taste'] and g.locator('#tags .name').count() == 0
+
+def test_pages(site):
+    """Confirm pages one after another, skip, take back, continue after reload of the page, check of contradictions"""
+    R, g, url = site; shown = lambda: set(sum(rows(g), [])); conf = lambda: [e for e in R.live if e['type'] == 'confirm']; g.check('#pages'); idle(g); a = shown(); assert 8 < len(a) < 80 and a == set(sum(visible(g), [])) and '200 to go' in g.inner_text('#stats')   # all the page is on the screen
+    k = rows(g)[1][1]; g.mouse.move(*center(g, k)); g.keyboard.press('4'); idle(g); assert shown() == a and rank(g, k) == 4   # nothing else has moved
+    g.screenshot(path=shot('page')); D = {q: i for i, r in enumerate(rows(g), 1) for q in r}; g.keyboard.press('Enter'); idle(g); e = conf()[0]; assert dict(zip(e['imgs'], e['ranks'])) == D and len(moves(R)) == 1; b = shown(); assert b and not a & b and f'{200-len(a)} to go' in g.inner_text('#stats')
+    g.keyboard.press('n'); idle(g); c = shown(); assert c and not c & (a | b) and len(conf()) == 1; g.keyboard.press('Enter'); idle(g); assert len(conf()) == 2
+    g.keyboard.press('u'); idle(g); assert shown() == c and len(conf()) == 1; g.keyboard.press('Enter'); idle(g); g.reload(); g.wait_for_selector('.card'); idle(g); assert g.is_checked('#pages') and not shown() & (a | c)
+    for _ in range(30):
+        if not shown(): break
+        g.keyboard.press('Enter'); idle(g)
+    assert 'are done' in g.inner_text('#msg') and len(R.placed([], 'taste', 4, False)) == 200
+    k = next(q for q, r in R.placed([], 'taste', 4, False).items() if r == 1); R.move(k, 1, 4, 4, [], 'taste', [[q for q, r in R.placed([], 'taste', 4, False).items() if r == i and q != k][:8] for i in (1, 2, 3, 4)]); g.click('#chkB'); g.wait_for_function("()=>!$('chkB').disabled", timeout=30000); idle(g); g.screenshot(path=shot('check')); assert k in shown() and g.locator(f'[data-k="{k}"] .hint').inner_text().startswith('model: ')
+    g.keyboard.press('Enter'); idle(g); assert conf()[-1]['check']; g.uncheck('#pages'); idle(g); assert len(shown()) == 200 and not g.is_visible('#okP')
+
+def test_aspects_and_strain_bars(site):
+    """A new aspect starts from nothing and does not touch the old one; bars show strain of decided images"""
+    R, g, url = site; bars = lambda: g.evaluate("()=>Object.fromEntries([...feed.querySelectorAll('.card')].filter(c=>c.querySelector('.bar')).map(c=>[c.dataset.k,parseFloat(c.querySelector('.bar i').style.height)]))")
+    rng = np.random.default_rng(0); ks = rng.choice(R.ids, 120, replace=False).tolist(); s = R.X[[R.row[k] for k in ks]][:, 1]; r = np.argsort(np.argsort(s))*4//120 + 1; D = dict(zip(ks, r.tolist())); bad = ks[int(np.argmin(s))]; D[bad] = 4; [R.confirm({k: D[k] for k in ks[i:i+20]}, 'taste', [], 4) for i in range(0, 120, 20)]
+    g.reload(); g.wait_for_selector('.card'); idle(g); assert not bars(); g.click('#barB'); g.wait_for_function("()=>feed.querySelector('.bar')", timeout=20000); b = bars(); assert set(b) <= set(ks) and len(b) > 100 and b[bad] > 80 and np.median(list(b.values())) < 50; g.screenshot(path=shot('bars')); g.evaluate("k=>{ feed.scrollLeft=L(card(k))-300 }", bad); g.wait_for_timeout(400); g.screenshot(path=shot('bars2'))
+    n = len(R.live); g.once('dialog', lambda d: d.accept(' color  theory ')); g.select_option('#crit', label='+ new aspect…'); idle(g); g.wait_for_timeout(300); assert g.evaluate("()=>crit()") == 'color theory' and not R.placed([], 'color theory', 4, True) and not bars()
+    k = visible(g)[0][0]; g.mouse.move(*center(g, k)); g.keyboard.press('4'); idle(g); assert moves(R)[-1]['criterion'] == 'color theory' and R.placed([], 'taste', 4, False) == D and len(R.placed([], 'color theory', 4, False)) == 1
+    g.once('dialog', lambda d: d.dismiss()); g.select_option('#crit', label='+ new aspect…'); g.wait_for_timeout(300); assert g.evaluate("()=>crit()") == 'color theory'   # cancelled
+    g.reload(); g.wait_for_selector('.card'); idle(g); assert g.evaluate("()=>crit()") == 'color theory' and Ranker(R.root, features=R.root/'vec.npz').aspects(['taste']) == ['taste', 'color theory']
+    with pytest.raises(ValueError, match='exists'): R.add_aspect('Color Theory', ['taste', 'color theory'])
+    g.select_option('#crit', label='taste'); idle(g); assert rank(g, bad) == 4
 
 def test_old_tab(site):
     """Tab opened before the program switched to another folder: nothing it sends is accepted, and it says so"""

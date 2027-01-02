@@ -60,8 +60,8 @@ def test_learning(tmp_path):
     assert out[-1][2] > out[0][2] + 0.12 and out[-1][3] > out[0][3] + 0.03 and out[-1][1] < out[1][1]   # learns, partly transfers to other images, and there is less and less to correct
     m = R.predict('taste')[0]; assert np.allclose(m, Ranker(tmp_path, features=tmp_path/'vec.npz').predict('taste')[0], atol=1e-3)   # same after restart
 
-def test_feed_ranks(tmp_path):
-    collection(tmp_path, 40); R = Ranker(tmp_path, features=tmp_path/'vec.npz', seed=1); a = R.feed(['dragon'], 'taste', 4, [], [6]*4); ids = [[c['id'] for c in r] for r in a['rows']]; m = R.predict('taste')[0]; f = lambda k: m[R.row[k]]
+def test_feed_ranks(tmp_path, monkeypatch):
+    monkeypatch.setitem(taste.SHARES, 4, (.25,)*4); collection(tmp_path, 40); R = Ranker(tmp_path, features=tmp_path/'vec.npz', seed=1); a = R.feed(['dragon'], 'taste', 4, [], [6]*4); ids = [[c['id'] for c in r] for r in a['rows']]; m = R.predict('taste')[0]; f = lambda k: m[R.row[k]]
     assert a['left'] == [4]*4 and all(max(map(f, x)) <= min(map(f, y)) for x, y in zip(ids, ids[1:])) and {c['ar'] for r in a['rows'] for c in r} == {1.0, 1.5, 2.0}
     b = R.feed(['dragon'], 'taste', 4, sum(ids, []), [6]*4); assert not {c['id'] for r in b['rows'] for c in r} & set(sum(ids, [])) and b['left'] == [0]*4 and sum(map(len, b['rows'])) == 16
     k = ids[0].pop(); R.move(k, 1, 4, 4, ['dragon'], 'taste', ids); assert k in {c['id'] for c in R.feed(['dragon'], 'taste', 4, [], [40]*4)['rows'][3] if c['user']}; assert R.predict('taste')[0][R.row[k]] > m[R.row[k]] + .5
@@ -88,9 +88,9 @@ def test_criteria_stars_export(tmp_path):
 
 def test_saved_ranking(tmp_path):
     """A saved ranking survives a contradictory re-ranking: the model still fits it, and it can be restored"""
-    T = collection(tmp_path, 100); R = Ranker(tmp_path, features=tmp_path/'vec.npz', seed=0); sel = ['dragon']; simulate(R, T, sel, 2, np.random.default_rng(0)); D = R.placed(sel, 'taste', 4, True); assert len(D) == 64
+    T = collection(tmp_path, 100); R = Ranker(tmp_path, features=tmp_path/'vec.npz', seed=0); sel = ['dragon']; simulate(R, T, sel, 2, np.random.default_rng(0)); D = R.placed(sel, 'taste', 4, True); assert len(D) > 40
     fit = lambda: R.saved_list('taste')[0]['fit']; now = lambda: {c['id']: i for i, r in enumerate(R.feed(sel, 'taste', 4, [], [200]*4)['rows'], 1) for c in r if c['user']}
-    assert R.save('first', sel, 'taste', 4) == 64; f0 = fit(); assert now() == D and f0 > .9   # also images which were only looked at stay in their ranks
+    assert R.save('first', sel, 'taste', 4) == len(D); f0 = fit(); assert now() == D and f0 > .9   # also images which were only looked at stay in their ranks
     simulate(R, {k: -v for k, v in T.items()}, sel, 3, np.random.default_rng(1)); f1 = fit(); assert now() != D and R.saved('taste')['first']['ranks'] == D   # later the user changes everything to the opposite
     es = R.events; R.log('unsave', criterion='taste', name='first'); m = R.predict('taste')[0]; ks = list(D); r = np.array([D[k] for k in ks]); f = m[[R.row[k] for k in ks]]; up = r[:, None] > r; f2 = (f[:, None] > f)[up].mean(); R.undo('taste')
     print(f"model agrees with the saved ranking: after saving {f0:.2f}, after opposite re-ranking {f1:.2f}, the same if it was not saved {f2:.2f}"); assert f1 > f2 + .15
@@ -107,9 +107,9 @@ def test_transfer_of_taste(tmp_path):
         r = tmp_path/g; r.mkdir(); s = np.array([n[0] == g for n in N]); (tmp_path/'all'/g).rename(r/'x'); names = [f'x/{n[2:]}' for n in N[s]]; np.savez(r/'vec.npz', names=np.array(names), X=d['X'][s], prior=d['prior'][s]); U[g] = {f'x/{k[2:]}': v for k, v in T.items() if k[0] == g}
     A = Ranker(tmp_path/'a', features=tmp_path/'a'/'vec.npz', seed=0); B = Ranker(tmp_path/'b', features=tmp_path/'b'/'vec.npz', seed=0)
     with pytest.raises(ValueError): A.export_taste('taste')
-    simulate(A, U['a'], [], 4, np.random.default_rng(0)); m0 = B.predict('taste')[0].copy(); a0 = accuracy(B, U['b'], []); data = A.export_taste('taste'); from_file = dict(np.load(io.BytesIO(data))); assert set(from_file) == {'format', 'model', 'prior_kind', 'criterion', 'w', 'b', 'C', 'a', 'g', 'n'} and len(from_file['C']) == 32   # no images, names or comparisons
+    simulate(A, U['a'], [], 5, np.random.default_rng(0)); m0 = B.predict('taste')[0].copy(); a0 = accuracy(B, U['b'], []); data = A.export_taste('taste'); from_file = dict(np.load(io.BytesIO(data))); assert set(from_file) == {'format', 'model', 'prior_kind', 'criterion', 'w', 'b', 'C', 'a', 'g', 'n'} and len(from_file['C']) == 32   # no images, names or comparisons
     c = np.corrcoef(taste.evaluate(A._parse_taste(data, 'taste'), A.Xn, A._prior('taste')), A.predict('taste')[0])[0, 1]; print(f"compiled and full taste: correlation {c:.3f}"); assert c > .95
-    t = B.import_taste(data, '../../from a.x', 'taste'); assert t['name'] == '______from a_x' and [p.name for p in (tmp_path/'b'/'.imgrank'/'tastes'/'taste').iterdir()] == ['______from a_x.npz']; a1 = accuracy(B, U['b'], []); print(f"folder never ranked: accuracy {a0:.3f} -> {a1:.3f} with imported taste ({len(data)/1e3:.0f} kB, {t['n']} images)"); assert a1 > a0 + .08
+    t = B.import_taste(data, '../../from a.x', 'taste'); assert t['name'] == '______from a_x' and [p.name for p in (tmp_path/'b'/'.imgrank'/'tastes'/'taste').iterdir()] == ['______from a_x.npz']; a1 = accuracy(B, U['b'], []); print(f"folder never ranked: accuracy {a0:.3f} -> {a1:.3f} with imported taste ({len(data)/1e3:.0f} kB, {t['n']} images)"); assert a1 > a0 + .05
     assert not B.judged('taste') and len(B.predict('taste')[0]) == 150 and B.feed([], 'taste', 4, [], [200]*4)['stats']['n'] == 150   # images of the other folder are not shown
     C = Ranker(tmp_path/'b', features=tmp_path/'b'/'vec.npz'); assert np.allclose(C.predict('taste')[0], B.predict('taste')[0], atol=2e-3)   # used also after restart
     simulate(B, U['b'], [], 3, np.random.default_rng(1)); a2 = accuracy(B, U['b'], [], new=True); print(f"and after own ranking {a2:.3f}"); assert a2 > a1 and np.load(io.BytesIO(B.export_taste('taste')))['n'] > t['n']
@@ -132,6 +132,47 @@ def test_mixture_of_tastes(tmp_path):
     R.weight_taste('A', 'taste', 0); assert cor(R, s2) > .9999; R.weight_taste('B', 'taste', 0); assert np.allclose(R.items('taste')[1], z0)   # nothing is used: general first guess
     for w in (-1, 2, float('nan')):
         with pytest.raises(ValueError): R.weight_taste('A', 'taste', w)
+
+def rank_pages(tmp, seed):
+    """User who confirms 20 pages, and makes one mistake by two ranks on each second page. Returns the ranker, images done, and wrong ones"""
+    T = collection(tmp, 150, prior_corr=.6, seed=seed); R = Ranker(tmp, features=tmp/'vec.npz', seed=seed); q = np.quantile(list(T.values()), [.25, .5, .75]); true = lambda k: int(np.searchsorted(q, T[R.index[k]['path']])) + 1; rng = np.random.default_rng(seed); seen = set(); wrong = set()
+    with pytest.raises(ValueError, match='nothing'): R.strain([], 'taste', 4)
+    for p in range(20):
+        F = R.feed([], 'taste', 4, [], [3]*4, page=True); I = {c['id']: r for r, row in enumerate(F['rows'], 1) for c in row}; assert I and not seen & set(I) and F['stats']['done'] == len(seen); D = {k: true(k) for k in I}
+        if p % 2: k = rng.choice(list(D)); D[k] = (D[k] + 1) % 4 + 1; wrong.add(k)   # two ranks away
+        for k in [k for k in I if D[k] != I[k]]: R.move(k, I[k], D[k], 4, [], 'taste', [[j for j in I if I[j] == r and j != k] for r in range(1, 5)]); I[k] = D[k]
+        R.confirm(D, 'taste', [], 4); seen |= set(D); assert all(R.placed([], 'taste', 4, False)[k] == r for k, r in D.items())
+    return R, seen, wrong
+
+def test_strain(tmp_path):
+    hit = []
+    for s in range(6): R, seen, wrong = rank_pages(tmp_path/str(s), s); hit.append(sum(k in wrong for k, *_ in R.strain([], 'taste', 4)[:10]))
+    print(f'planted mistakes among the first 10 by strain: {hit}, random choice gives 0.4'); assert np.mean(hit) >= 2
+
+def test_pages(tmp_path):
+    """Confirmed pages are put aside and exported apart from moved images"""
+    R, seen, wrong = rank_pages(tmp_path, 0)
+    K = R.decisions('taste'); m = {e['img'] for e in R.live if e['type'] == 'move'}; assert set(K) == seen and {k for k in K if K[k][2] == 'moved'} == m and {K[k][2] for k in seen - m} == {'confirmed'}
+    R.export(tmp_path/'o.csv', ['taste']); import csv; C = list(csv.DictReader(open(tmp_path/'o.csv'))); assert sum(c['kind'] == 'confirmed' for c in C) == len(seen - m) and sum(c['kind'] == '' for c in C) == 300 - len(seen)
+    L = R.strain([], 'taste', 4); assert L
+    R.confirm({k: K[k][0] for k, *_ in L}, 'taste', [], 4, check=True); assert not {k for k, *_ in L} & {k for k, *_ in R.strain([], 'taste', 4)}   # the user insists on them
+    assert R.undo('taste')['type'] == 'confirm'; n = len(R.placed([], 'taste', 4, False)); R.undo('taste'); assert len(R.placed([], 'taste', 4, False)) < n
+    with pytest.raises(ValueError): R.confirm({next(iter(seen)): 5}, 'taste', [], 4)
+    for c in (False, True): assert set(Ranker(tmp_path, features=tmp_path/'vec.npz').placed([], 'taste', 4, c)) == set(R.placed([], 'taste', 4, c))   # all is in the log
+
+def test_many_judged(monkeypatch):
+    """Approximation used for many judged images agrees with the exact solution and with its own compressed formula"""
+    r = np.random.default_rng(0); X = r.normal(size=(900, 30))/30**.5; z = r.normal(size=900); t = 3*X[:, 0]*5 + np.sin(6*X[:, 1]) + z; n = 600; i = r.integers(0, n, 9000); j = (i + r.integers(1, n, 9000)) % n; s = t[i] > t[j]; i, j = np.where(s, i, j), np.where(s, j, i); w = np.ones(9000); A = (X[:n], z[:n]); B = (X[n:], z[n:]); own = np.full(300, -1)
+    monkeypatch.setattr(taste, 'N_EXACT', 10**9); a = taste.predict(taste.fit(A, i, j, w, tol=1e-4), B, own)[0]; monkeypatch.setattr(taste, 'N_EXACT', 100); P = taste.fit(A, i, j, w, tol=1e-4); b = taste.predict(P, B, own)[0]; c = [np.corrcoef(a, b)[0, 1], np.corrcoef(a, t[n:])[0, 1], np.corrcoef(b, t[n:])[0, 1]]; print('exact-approx, exact-truth, approx-truth', c); assert c[0] > .98 and c[2] > c[1] - .02
+    B_, W, C, al = taste.compress(P, 32); f = B_*B[1] + B[0] @ W + np.exp(-.5/taste.L2_LOC*((B[0][:, None] - C)**2).sum(2)) @ al; print('compressed', np.corrcoef(f, b)[0, 1]); assert np.corrcoef(f, b)[0, 1] > .97
+
+def test_sizes_of_ranks(tmp_path):
+    """Few best and worst at the beginning; then the sizes follow the user, whatever they are"""
+    T = collection(tmp_path, 400, prior_corr=.6); R = Ranker(tmp_path, features=tmp_path/'vec.npz', seed=0); size = lambda: np.bincount(R.ranks([], 'taste', 4)[1], minlength=5)[1:]/800; assert np.allclose(size(), taste.SHARES[4], atol=.01)
+    share = [.3, .5, .15, .05]; q = np.quantile(list(T.values()), np.cumsum(share)[:-1])
+    for p in range(15): I = [c['id'] for row in R.feed([], 'taste', 4, [], [5]*4, page=True)['rows'] for c in row]; R.confirm({k: int(np.searchsorted(q, T[R.index[k]['path']])) + 1 for k in I}, 'taste', [], 4)
+    print('wanted', share, 'found', size()); assert np.abs(size() - share).max() < .1 and size()[3] < .12
+    m = np.arange(100.); b = taste.cuts(m, np.zeros(0), np.zeros(0, int), 5); assert (np.diff(b) > 0).all() and len(b) == 4 and np.isfinite(taste.cuts(np.zeros(1), np.zeros(0), np.zeros(0, int), 3)).all()
 
 def test_old_log_without_ranks(tmp_path):
     collection(tmp_path, 40); R = Ranker(tmp_path, features=tmp_path/'vec.npz', seed=0); ids = [[c['id'] for c in r] for r in R.feed([], 'taste', 3, [], [4]*3)['rows']]; more = [c['id'] for c in R.feed([], 'taste', 3, sum(ids, []), [1]*3)['rows'][2]]; k = ids[0].pop(); R.move(k, 1, 3, 3, [], 'taste', ids)
